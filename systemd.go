@@ -59,6 +59,11 @@ func EnsureSystemdUnits(cfg *Config) {
 	created = writeIfMissing(resumeScriptPath, resumeMonitorScript) || created
 	created = writeIfMissing(filepath.Join(dir, resumeUnitName), resumeMonitorUnit) || created
 
+	// The background proxy service (combined listener + split tunneling).
+	// Created/refreshed separately because its ExecStart is the
+	// proxycontrol binary itself, not a downloaded proxy.
+	EnsureBgUnit()
+
 	// Write the default NoDPI config (.active_profile) if none exists.
 	ndSvc.EnsureDefaultConfig()
 

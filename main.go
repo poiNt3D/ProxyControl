@@ -21,11 +21,14 @@ type ProxyApp struct {
 	wpTab        *serviceTab
 	bdTab        *serviceTab
 	ndTab        *serviceTab
-	cm           *CombinedMode
 	logCollapsed bool
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--background" {
+		runBackground()
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--test-install" {
 		testInstaller()
 		return
@@ -69,11 +72,10 @@ func main() {
 	pa.bdTab = newServiceTab(bdSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
 	pa.ndTab = newServiceTab(ndSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
 
-	// Combined (Общий) mode: SOCKS5 listener on :8880 that chains to the
-	// selected backend.  Built before the tabs so the first tab item is
-	// the combined radio control.
-	pa.cm = &CombinedMode{}
-	pa.cmTab = newCombinedTab(pa.cm, services, w, cfg)
+	// Combined (Общий) mode: the SOCKS5 listener on :8880 now runs in a
+	// separate background process (proxycontrol-bg.service) so it survives
+	// GUI closure.  The combined tab controls that service via systemd.
+	pa.cmTab = newCombinedTab(services, w, cfg)
 	go pa.cmTab.statusLoop()
 
 	pa.tabs = container.NewAppTabs(
@@ -113,7 +115,6 @@ func main() {
 
 	w.SetContent(pa.tabs)
 	w.SetOnClosed(func() {
-		pa.cm.Stop() // close the combined listener on exit
 		a.Quit()
 	})
 

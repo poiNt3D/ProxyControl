@@ -15,8 +15,12 @@ import (
 // chains to, plus a split-tunneling control: when enabled, only domains
 // in the user's pattern list are forwarded through the proxy; all other
 // traffic gets a direct connection.
+//
+// The listener itself runs in a separate background process
+// (proxycontrol-bg.service, started with --background).  This tab does
+// NOT run the listener — it persists the user's choices to the config
+// files and restarts the background service so it picks them up.
 type combinedTab struct {
-	cm       *CombinedMode
 	services map[string]*ServiceDef
 	win      fyne.Window
 	cfg      *Config
@@ -32,11 +36,12 @@ type combinedTab struct {
 }
 
 // newCombinedTab builds the Combined tab.  The persisted backend is
-// restored visually but not applied here; call Restore after the window
-// is shown so any start-up error dialog is visible.  Split-tunnel
-// settings are applied to the CombinedMode immediately.
-func newCombinedTab(cm *CombinedMode, services map[string]*ServiceDef, win fyne.Window, cfg *Config) *combinedTab {
-	t := &combinedTab{cm: cm, services: services, win: win, cfg: cfg}
+// shown in the radio but the background service is not started here;
+// call Restore after the window is shown so any start-up error is
+// visible.  Split-tunnel domains are loaded from the .split_domains
+// file so the status label can show the count.
+func newCombinedTab(services map[string]*ServiceDef, win fyne.Window, cfg *Config) *combinedTab {
+	t := &combinedTab{services: services, win: win, cfg: cfg}
 	t.splitDomains = LoadSplitDomains()
 
 	title := widget.NewLabel(T("combined.title"))
@@ -67,8 +72,8 @@ func newCombinedTab(cm *CombinedMode, services map[string]*ServiceDef, win fyne.
 			return
 		}
 		t.cfg.SplitEnabled = on
-		t.applySplit()
 		_ = t.cfg.Save()
+		t.applySplit()
 		t.refreshSplitStatus()
 	})
 
@@ -77,10 +82,6 @@ func newCombinedTab(cm *CombinedMode, services map[string]*ServiceDef, win fyne.
 	})
 
 	splitRow := container.NewHBox(t.splitCheck, splitBtn)
-
-	// Apply persisted split settings to the CombinedMode now so they are
-	// active before the listener starts.
-	t.applySplit()
 
 	// Set the checkbox without triggering the callback (suppress is
 	// still true from the radio init below, but set it here too for
@@ -103,53 +104,64 @@ func newCombinedTab(cm *CombinedMode, services map[string]*ServiceDef, win fyne.
 // Content returns the root canvas object for this tab.
 func (t *combinedTab) Content() fyne.CanvasObject { return t.content }
 
-// Restore applies the persisted backend selection.  Call after the
-// window is shown so any error dialog is visible.  Safe to call from a
-// goroutine.
+// Restore starts the background proxy service if the persisted backend
+// is not "off".  Call after the window is shown so any error is visible.
+// Safe to call from a goroutine.
 func (t *combinedTab) Restore(key string) {
 	if key == "" || key == "off" {
 		t.refreshStatus()
 		return
 	}
-	if err := t.cm.SetBackend(t.services, key); err != nil {
-		dialog.ShowError(err, t.win)
-		t.suppress = true
-		t.radio.SetSelected(T("combined.off"))
-		t.suppress = false
-	}
-	t.refreshStatus()
-}
-
-// applySelection is the radio OnChanged handler: maps the label to a
-// service key, applies it, persists the choice, and refreshes status.
-// On error the radio is reverted to "Выкл".
-func (t *combinedTab) applySelection(sel string) {
-	key := keyForLabel(sel)
-	if err := t.cm.SetBackend(t.services, key); err != nil {
+	if err := BgStart(); err != nil {
 		dialog.ShowError(err, t.win)
 		t.suppress = true
 		t.radio.SetSelected(T("combined.off"))
 		t.suppress = false
 		SaveCombinedBackend("off")
-		t.refreshStatus()
-		return
 	}
-	SaveCombinedBackend(key)
 	t.refreshStatus()
 }
 
-// applySplit pushes the current split-tunnel settings to the
-// CombinedMode.  Called on startup and whenever the user toggles the
-// checkbox or edits the domain list.
-func (t *combinedTab) applySplit() {
-	t.cm.SetSplit(t.cfg.SplitEnabled, t.splitDomains)
+// applySelection is the radio OnChanged handler: maps the label to a
+// service key, persists the choice, and starts or stops the background
+// service accordingly.  The background process reads .combined_backend
+// on startup to decide which backend to chain to.
+func (t *combinedTab) applySelection(sel string) {
+	key := keyForLabel(sel)
+	SaveCombinedBackend(key)
+	if key == "off" {
+		_ = BgStop()
+	} else {
+		if err := BgRestart(); err != nil {
+			dialog.ShowError(err, t.win)
+			t.suppress = true
+			t.radio.SetSelected(T("combined.off"))
+			t.suppress = false
+			SaveCombinedBackend("off")
+		}
+	}
+	t.refreshStatus()
 }
 
-// refreshStatus updates the one-line status label from the current
-// combined-mode state and backend service activity.
+// applySplit restarts the background service so it picks up the current
+// split-tunnel settings (enabled flag from config.json, domains from
+// .split_domains).  Only restarts if the service is already running —
+// if it is off the settings are simply persisted for next start.
+func (t *combinedTab) applySplit() {
+	if BgIsActive() {
+		_ = BgRestart()
+	}
+}
+
+// refreshStatus updates the one-line status label from the background
+// service state and backend service activity.
 func (t *combinedTab) refreshStatus() {
-	backend := t.cm.Backend()
-	if backend == "off" || backend == "" {
+	if !BgIsActive() {
+		t.status.SetText(T("combined.status_off"))
+		return
+	}
+	backend := LoadCombinedBackend()
+	if backend == "" || backend == "off" {
 		t.status.SetText(T("combined.status_off"))
 		return
 	}
