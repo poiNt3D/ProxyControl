@@ -114,7 +114,7 @@ func UpdateUnitBinaryPath(svc *ServiceDef) {
 	unitPath := filepath.Join(systemdUserDir(), svc.UnitName)
 	data, err := os.ReadFile(unitPath)
 	if err != nil {
-		return // unit doesn't exist yet; EnsureSystemdUnits will create it
+		return // unit doesn't exist yet; the service tab's Install button creates it
 	}
 	if !strings.HasPrefix(string(data), generatedMarker) {
 		return // user-customized unit; leave it alone

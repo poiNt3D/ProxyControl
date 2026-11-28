@@ -98,13 +98,19 @@ func newServiceTab(svc *ServiceDef, cfg *Config, win fyne.Window,
 	}
 
 	// Create the normal-mode widgets up front — they are cheap struct
-	// allocations and are reused when the tab content is rebuilt after a
-	// binary is installed.  The tab always starts in normal mode: when the
-	// binary is missing the Start button is relabelled "Install" (see
-	// refreshButtonState) instead of showing a separate install screen.
+	// allocations and are reused when the tab switches from the install
+	// screen to normal mode after a binary is provided.  The binary and
+	// the systemd unit are handled by separate UIs: when the binary is
+	// missing the binary-install screen is shown (Select file / Download
+	// from GitHub); when the binary exists the normal controls are shown,
+	// and the Start/Install/Restart button there manages the systemd unit
+	// only (Install when the unit is missing, Start/Restart otherwise).
 	t.initNormalWidgets()
-	t.enterNormalMode(false)
-	t.refreshButtonState()
+	if svc.BinaryExists() {
+		t.enterNormalMode(false)
+	} else {
+		t.content = t.buildInstallContent()
+	}
 
 	return t
 }
@@ -156,16 +162,13 @@ func (t *serviceTab) initNormalWidgets() {
 	t.logScroll.SetMinSize(fyne.NewSize(0, 200))
 
 	// --- Control buttons ---
-	// The Start button doubles as the Install button: when the binary is
-	// missing it triggers the download/install flow, and when the systemd
-	// unit is missing (but the binary exists) it creates the unit —
-	// starting a non-existent unit would only fail.  refreshButtonState
-	// swaps the label to "Install" in both cases.
+	// The Start/Install/Restart button manages the systemd SERVICE UNIT
+	// only — the binary is handled by the separate install screen.  When
+	// the unit file is missing the button reads "Install" and creates it
+	// (starting a non-existent unit would only fail); otherwise it is
+	// Start or Restart depending on activity.  refreshButtonState /
+	// refreshStatus keep the label in sync.
 	t.startBtn = widget.NewButton(T("btn.start"), func() {
-		if !t.svc.BinaryExists() {
-			t.onDownloadBinary()
-			return
-		}
 		if !t.svc.UnitExists() {
 			t.installUnit()
 			return
@@ -241,22 +244,21 @@ func (t *serviceTab) logVisibleState() bool {
 	return t.logHeader != nil && t.logHeader.Text == T("log.expanded")
 }
 
-// refreshButtonState adapts the control buttons to the current binary
-// and systemd-unit state.  When the binary is missing OR the unit file
-// is missing, the Start button is relabelled "Install" (and triggers the
-// download/unit-create flow on click), and the Stop button + config
-// dropdown are hidden — there is nothing to stop or configure yet.
-// When both exist the normal Start/Stop controls are shown.  Called on
-// tab creation and after an install completes.
+// refreshButtonState shows/hides the Stop button and the config dropdown
+// (t.rightSide) according to the systemd-unit state.  It runs only in
+// normal mode (binary present — when the binary is missing the
+// binary-install screen is shown instead, with no main controls).  When
+// the unit file is missing there is no service to stop or configure, so
+// both are hidden; otherwise they are shown.  The Start button LABEL
+// (Install/Start/Restart) is owned by refreshStatus, which calls this
+// every status-loop tick so visibility tracks the unit state live.
 func (t *serviceTab) refreshButtonState() {
-	if !t.svc.BinaryExists() || !t.svc.UnitExists() {
-		t.startBtn.SetText(T("btn.install"))
+	if !t.svc.UnitExists() {
 		t.stopBtn.Hide()
 		if t.rightSide != nil {
 			t.rightSide.Hide()
 		}
 	} else {
-		t.startBtn.SetText(T("btn.start"))
 		t.stopBtn.Show()
 		if t.rightSide != nil {
 			t.rightSide.Show()
@@ -286,6 +288,29 @@ func (t *serviceTab) buildConfigSelect() {
 
 // Content returns the root canvas object for this tab.
 func (t *serviceTab) Content() fyne.CanvasObject { return t.content }
+
+// buildInstallContent builds the binary-installation screen shown when
+// the service's binary is missing.  It offers two ways to provide the
+// binary: select an existing local file, or download the latest release
+// from GitHub.  This screen is responsible for the BINARY only — once a
+// binary is present the tab switches to normal mode, where the
+// Start/Install/Restart button handles the systemd unit separately.
+func (t *serviceTab) buildInstallContent() fyne.CanvasObject {
+	title := widget.NewLabel(T("install.binary_not_found", t.svc.Label))
+	title.Alignment = fyne.TextAlignCenter
+	title.TextStyle = fyne.TextStyle{Bold: true}
+
+	path := widget.NewLabel(t.svc.BinaryPath())
+	path.Alignment = fyne.TextAlignCenter
+
+	selectBtn := widget.NewButton(T("btn.select_file"), t.onSelectBinary)
+	downloadBtn := widget.NewButton(T("btn.download_github"), t.onDownloadBinary)
+
+	buttons := container.NewHBox(selectBtn, downloadBtn)
+	centered := container.NewHBox(layout.NewSpacer(), buttons, layout.NewSpacer())
+
+	return container.NewVBox(title, path, centered)
+}
 
 // buildContent constructs the normal-mode root layout.  A border layout
 // is always used so the button row + config dropdown stays anchored to
@@ -349,15 +374,17 @@ func (t *serviceTab) onDownloadBinary() {
 
 // installUnit creates the systemd user unit file for this service (from
 // the template, using the configured binary path) and daemon-reloads, so
-// the service can then be started.  Called by the Install button when
-// the binary exists but the unit file is missing.  On success the button
-// reverts to Start; on error a dialog is shown.
+// the service can then be started.  Called by the Install button when the
+// binary exists but the unit file is missing.  The binary state is
+// unchanged, so only the status/visibility is refreshed (the label flips
+// from Install to Start and Stop + the dropdown reappear); a full content
+// rebuild is not needed.  On error a dialog is shown.
 func (t *serviceTab) installUnit() {
 	if err := EnsureUnit(t.svc); err != nil {
 		t.showError(err)
 		return
 	}
-	t.rebuildForBinaryState()
+	t.refreshStatus()
 }
 
 // onUpdateBinary downloads the latest release and installs it over the
@@ -472,9 +499,18 @@ func (t *serviceTab) doInstall(tmpBinary, destPath string) {
 // config-dropdown visibility) and the status panel, then notifies the
 // parent app so the AppTabs item is refreshed.  No content swap is
 // needed — the normal layout is always shown.
+// rebuildForBinaryState is called after a binary is installed, selected,
+// or removed.  It swaps the tab between the binary-install screen (shown
+// when the binary is missing) and the normal controls (shown when the
+// binary exists, where the Start/Install/Restart button manages the
+// systemd unit).  enterNormalMode also kicks off the status/log loops
+// and refreshes the status panel.
 func (t *serviceTab) rebuildForBinaryState() {
-	t.refreshButtonState()
-	t.refreshStatus()
+	if t.svc.BinaryExists() {
+		t.enterNormalMode(false)
+	} else {
+		t.content = t.buildInstallContent()
+	}
 	if t.onRebuild != nil {
 		t.onRebuild()
 	}
@@ -522,18 +558,21 @@ func (t *serviceTab) refreshStatus() {
 	t.portVal.SetText(fmt.Sprintf("%d", port))
 	t.autoVal.SetText(autoStr)
 
-	// The Start button label depends on the binary + unit state and the
-	// service activity: "Install" when the binary or the systemd unit is
-	// missing, "Restart" when the service is running, "Start" otherwise.
-	// This runs every status-loop tick, so it must agree with
-	// refreshButtonState (which also hides Stop / the dropdown).
-	if !t.svc.BinaryExists() || !t.svc.UnitExists() {
+	// The Start button label depends on the systemd-unit state and the
+	// service activity: "Install" when the unit file is missing (the
+	// binary is guaranteed present here — this runs in normal mode, and
+	// the binary-install screen is shown when it isn't), "Restart" when
+	// the service is running, "Start" otherwise.  refreshButtonState
+	// (called next) keeps Stop + the dropdown's visibility in sync with
+	// the unit state on every status-loop tick.
+	if !t.svc.UnitExists() {
 		t.startBtn.SetText(T("btn.install"))
 	} else if active {
 		t.startBtn.SetText(T("btn.restart"))
 	} else {
 		t.startBtn.SetText(T("btn.start"))
 	}
+	t.refreshButtonState()
 
 	t.refreshConfigDropdown()
 }
