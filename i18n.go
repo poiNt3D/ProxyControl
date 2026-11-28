@@ -114,6 +114,7 @@ var enStrings = map[string]string{
 	"btn.download":       "Download",
 	"btn.close":          "Close",
 	"btn.select_file":    "📁 Select file",
+	"btn.browse":         "Browse",
 	"btn.download_github": "⬇ Download from GitHub",
 
 	// install mode
@@ -139,6 +140,8 @@ var enStrings = map[string]string{
 	"settings.port_proto":        "Port (%s)",
 	"settings.fork":              "Fork (GitHub)",
 	"settings.folder":            "Folder",
+	"settings.binary_path":       "Binary path",
+	"settings.binary_not_found":  "binary not found at this path",
 	"settings.updates":           "Updates",
 	"settings.port_not_number":   "must be a number",
 	"settings.port_range":        "port must be 1–65535",
@@ -225,6 +228,7 @@ var ruStrings = map[string]string{
 	"btn.download":       "Скачать",
 	"btn.close":          "Закрыть",
 	"btn.select_file":    "📁 Выбрать файл",
+	"btn.browse":         "Обзор",
 	"btn.download_github": "⬇ Скачать с GitHub",
 
 	// install mode
@@ -250,6 +254,8 @@ var ruStrings = map[string]string{
 	"settings.port_proto":        "Порт (%s)",
 	"settings.fork":              "Форк (GitHub)",
 	"settings.folder":            "Папка",
+	"settings.binary_path":       "Путь к бинарному файлу",
+	"settings.binary_not_found":  "бинарный файл не найден по этому пути",
 	"settings.updates":           "Обновления",
 	"settings.port_not_number":   "должно быть число",
 	"settings.port_range":        "порт должен быть 1–65535",

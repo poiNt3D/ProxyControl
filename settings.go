@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -13,11 +14,13 @@ import (
 
 // showServiceSettingsDialog opens a separate window with the settings
 // that apply to a single service: autostart toggle, port, GitHub fork
-// slug, and an "open folder" button.  Each service tab opens this with
-// its own ServiceDef, so the dialog shows only that service's fields.
-// On Apply the port is applied to the service config (restarting if
-// active), the fork slug is persisted, and autostart is enabled or
-// disabled.
+// slug, the binary path (editable manually or via a file picker), and an
+// "open folder" button.  Each service tab opens this with its own
+// ServiceDef, so the dialog shows only that service's fields.  On Apply
+// the port is applied to the service config (restarting if active), the
+// fork slug is persisted, the binary path is validated and (if changed)
+// persisted with the unit's ExecStart updated, and autostart is enabled
+// or disabled.
 func showServiceSettingsDialog(win fyne.Window, svc *ServiceDef, cfg *Config, onApplied func()) {
 	autoCheck := widget.NewCheck(T("settings.autostart_check"), nil)
 	autoCheck.SetChecked(svc.IsEnabled())
@@ -30,6 +33,26 @@ func showServiceSettingsDialog(win fyne.Window, svc *ServiceDef, cfg *Config, on
 	repoEntry.SetText(svc.RepoSlug())
 	repoEntry.PlaceHolder = "owner/repo"
 
+	// Binary path: editable manually (the entry) or via a file picker
+	// (Browse).  Pre-filled with the currently configured path; an empty
+	// value clears it (the tab then shows the install screen).  Apply
+	// validates a non-empty changed path points at an existing file.
+	binaryEntry := widget.NewEntry()
+	binaryEntry.SetText(svc.BinaryPath())
+	binaryEntry.PlaceHolder = "/usr/local/bin/" + svc.BinaryName()
+	browseBtn := widget.NewButton(T("btn.browse"), func() {
+		dlg := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
+			if err != nil || reader == nil {
+				return
+			}
+			binaryEntry.SetText(reader.URI().Path())
+			reader.Close()
+		}, win)
+		dlg.Resize(fyne.NewSize(800, 600))
+		dlg.Show()
+	})
+	binaryRow := container.NewBorder(nil, nil, nil, browseBtn, binaryEntry)
+
 	folderBtn := widget.NewButton(T("btn.open"), func() {
 		svc.OpenConfigDir()
 	})
@@ -38,6 +61,7 @@ func showServiceSettingsDialog(win fyne.Window, svc *ServiceDef, cfg *Config, on
 		{Text: T("settings.autostart"), Widget: autoCheck},
 		{Text: T("settings.port_proto", strings.ToUpper(svc.ProxyType())), Widget: portEntry},
 		{Text: T("settings.fork"), Widget: repoEntry},
+		{Text: T("settings.binary_path"), Widget: binaryRow},
 		{Text: T("settings.folder"), Widget: folderBtn},
 	}
 
@@ -51,8 +75,18 @@ func showServiceSettingsDialog(win fyne.Window, svc *ServiceDef, cfg *Config, on
 	sw := fyne.CurrentApp().NewWindow(T("settings.service_title", svc.Label))
 
 	applyBtn := widget.NewButton(T("btn.apply"), func() {
+		// Validate a changed binary path before closing the dialog: a
+		// non-empty path must point at an existing file (not a
+		// directory).  An empty path is allowed — it clears the binary.
+		newPath := strings.TrimSpace(binaryEntry.Text)
+		if newPath != strings.TrimSpace(svc.BinaryPath()) && newPath != "" {
+			if info, err := os.Stat(newPath); err != nil || info.IsDir() {
+				dialog.ShowError(fmt.Errorf(T("settings.binary_not_found")), win)
+				return
+			}
+		}
 		sw.Close()
-		applyServiceSettings(cfg, svc, autoCheck.Checked, portEntry.Text, repoEntry.Text)
+		applyServiceSettings(cfg, svc, autoCheck.Checked, portEntry.Text, repoEntry.Text, newPath)
 		onApplied()
 	})
 	cancelBtn := widget.NewButton(T("btn.cancel"), func() {
@@ -63,14 +97,18 @@ func showServiceSettingsDialog(win fyne.Window, svc *ServiceDef, cfg *Config, on
 	content := container.NewBorder(nil, bottomBar, nil, nil, scroll)
 
 	sw.SetContent(content)
-	sw.Resize(fyne.NewSize(480, 300))
+	sw.Resize(fyne.NewSize(520, 340))
 	sw.Show()
 }
 
-// applyServiceSettings persists the port and fork-slug changes for one
-// service, applies the port to its config files (restarting if active),
-// and enables or disables its autostart.
-func applyServiceSettings(cfg *Config, svc *ServiceDef, auto bool, portStr, repo string) {
+// applyServiceSettings persists the port, fork-slug and binary-path
+// changes for one service, applies the port to its config files
+// (restarting if active), updates the unit's ExecStart when the binary
+// path changed, and enables or disables its autostart.  A non-empty
+// binaryPath was already validated as an existing file by the dialog; an
+// empty one clears the configured binary (the tab then shows the install
+// screen).
+func applyServiceSettings(cfg *Config, svc *ServiceDef, auto bool, portStr, repo, binaryPath string) {
 	if port, err := strconv.Atoi(portStr); err == nil && port >= 1 && port <= 65535 {
 		if port != svc.Port() {
 			_ = svc.ApplyPort(port)
@@ -78,6 +116,17 @@ func applyServiceSettings(cfg *Config, svc *ServiceDef, auto bool, portStr, repo
 	}
 	cfg.SetRepoForService(svc.Key, strings.TrimSpace(repo))
 	_ = cfg.Save()
+
+	newPath := strings.TrimSpace(binaryPath)
+	if newPath != strings.TrimSpace(svc.BinaryPath()) {
+		svc.SetBinaryPath(newPath)
+		// Rewrite ExecStart + daemon-reload.  No-op if the unit doesn't
+		// exist yet (the Install button creates it).  Skipped for an
+		// empty path — there is no binary to point at.
+		if newPath != "" {
+			UpdateUnitBinaryPath(svc)
+		}
+	}
 
 	if auto {
 		_ = svc.Enable()

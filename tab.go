@@ -196,7 +196,20 @@ func (t *serviceTab) initNormalWidgets() {
 	})
 
 	settingsBtn := widget.NewButton(T("btn.settings"), func() {
-		showServiceSettingsDialog(t.win, t.svc, t.cfg, t.refreshAll)
+		// A binary-path change in the settings dialog can flip the
+		// binary's presence: capture it before opening, and on Apply
+		// swap the tab between the install screen and normal mode when
+		// it changed.  A plain refresh suffices otherwise — and it
+		// preserves the log expand state, which a full rebuild would
+		// collapse.
+		wasPresent := t.svc.BinaryExists()
+		showServiceSettingsDialog(t.win, t.svc, t.cfg, func() {
+			if t.svc.BinaryExists() != wasPresent {
+				t.rebuildForBinaryState()
+			} else {
+				t.refreshAll()
+			}
+		})
 	})
 
 	leftBtns := container.NewHBox(t.startBtn, t.stopBtn, settingsBtn)

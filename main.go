@@ -137,6 +137,22 @@ func main() {
 		})
 	}
 
+	// --show-service-settings: open one service's settings dialog 1s
+	// after launch (for screenshots / automated testing).  Optional arg 2
+	// selects the service: wireproxy | byedpi | nodpi (default wireproxy).
+	if len(os.Args) > 1 && os.Args[1] == "--show-service-settings" {
+		key := "wireproxy"
+		if len(os.Args) > 2 {
+			key = os.Args[2]
+		}
+		svcMap := map[string]*ServiceDef{"wireproxy": wpSvc, "byedpi": bdSvc, "nodpi": ndSvc}
+		if svc, ok := svcMap[key]; ok {
+			time.AfterFunc(1*time.Second, func() {
+				showServiceSettingsDialog(w, svc, cfg, func() {})
+			})
+		}
+	}
+
 	w.ShowAndRun()
 }
 
