@@ -58,6 +58,11 @@ type serviceTab struct {
 	suppressConfig bool // true during programmatic SetSelected
 
 	startBtn *widget.Button
+	stopBtn  *widget.Button
+
+	// rightSide holds the config-dropdown cluster (or nil).  It is hidden
+	// when the binary is missing, since there is nothing to configure.
+	rightSide fyne.CanvasObject
 
 	content fyne.CanvasObject
 
@@ -93,15 +98,13 @@ func newServiceTab(svc *ServiceDef, cfg *Config, win fyne.Window,
 	}
 
 	// Create the normal-mode widgets up front — they are cheap struct
-	// allocations and are reused when the tab later switches from
-	// install mode to normal mode after a binary is installed.
+	// allocations and are reused when the tab content is rebuilt after a
+	// binary is installed.  The tab always starts in normal mode: when the
+	// binary is missing the Start button is relabelled "Install" (see
+	// refreshButtonState) instead of showing a separate install screen.
 	t.initNormalWidgets()
-
-	if svc.BinaryExists() {
-		t.enterNormalMode(false)
-	} else {
-		t.content = t.buildInstallContent()
-	}
+	t.enterNormalMode(false)
+	t.refreshButtonState()
 
 	return t
 }
@@ -153,7 +156,14 @@ func (t *serviceTab) initNormalWidgets() {
 	t.logScroll.SetMinSize(fyne.NewSize(0, 200))
 
 	// --- Control buttons ---
+	// The Start button doubles as the Install button: when the binary is
+	// missing it triggers the download/install flow instead of starting
+	// the service.  refreshButtonState swaps the label accordingly.
 	t.startBtn = widget.NewButton(T("btn.start"), func() {
+		if !t.svc.BinaryExists() {
+			t.onDownloadBinary()
+			return
+		}
 		if t.svc.IsActive() {
 			_ = t.svc.Restart()
 			t.refreshStatus()
@@ -171,7 +181,7 @@ func (t *serviceTab) initNormalWidgets() {
 		t.refreshStatus()
 	})
 
-	stopBtn := widget.NewButton(T("btn.stop"), func() {
+	t.stopBtn = widget.NewButton(T("btn.stop"), func() {
 		_ = t.svc.Stop()
 		t.refreshStatus()
 	})
@@ -180,18 +190,17 @@ func (t *serviceTab) initNormalWidgets() {
 		showServiceSettingsDialog(t.win, t.svc, t.cfg, t.refreshAll)
 	})
 
-	leftBtns := container.NewHBox(t.startBtn, stopBtn, settingsBtn)
+	leftBtns := container.NewHBox(t.startBtn, t.stopBtn, settingsBtn)
 
 	// Right side: inline config dropdown (only for services with profiles).
-	var rightSide fyne.CanvasObject
 	if t.svc.HasProfiles {
 		t.buildConfigSelect()
 		cfgLabel := widget.NewLabel(T("config.label"))
-		rightSide = container.NewHBox(cfgLabel, t.configSelect)
+		t.rightSide = container.NewHBox(cfgLabel, t.configSelect)
 	}
 
-	if rightSide != nil {
-		t.buttonsRow = container.NewHBox(leftBtns, layout.NewSpacer(), rightSide)
+	if t.rightSide != nil {
+		t.buttonsRow = container.NewHBox(leftBtns, layout.NewSpacer(), t.rightSide)
 	} else {
 		t.buttonsRow = container.NewHBox(leftBtns, layout.NewSpacer())
 	}
@@ -226,6 +235,28 @@ func (t *serviceTab) logVisibleState() bool {
 	return t.logHeader != nil && t.logHeader.Text == T("log.expanded")
 }
 
+// refreshButtonState adapts the control buttons to the current binary
+// state.  When the binary is missing the Start button is relabelled
+// "Install" (and triggers the download flow on click), and the Stop
+// button + config dropdown are hidden — there is no service to stop or
+// configure.  When the binary exists the normal Start/Stop controls are
+// shown.  Called on tab creation and after an install completes.
+func (t *serviceTab) refreshButtonState() {
+	if !t.svc.BinaryExists() {
+		t.startBtn.SetText(T("btn.install"))
+		t.stopBtn.Hide()
+		if t.rightSide != nil {
+			t.rightSide.Hide()
+		}
+	} else {
+		t.startBtn.SetText(T("btn.start"))
+		t.stopBtn.Show()
+		if t.rightSide != nil {
+			t.rightSide.Show()
+		}
+	}
+}
+
 // buildConfigSelect creates the inline profile dropdown.  The callback
 // applies the selected profile immediately — no separate Apply button.
 func (t *serviceTab) buildConfigSelect() {
@@ -249,45 +280,32 @@ func (t *serviceTab) buildConfigSelect() {
 // Content returns the root canvas object for this tab.
 func (t *serviceTab) Content() fyne.CanvasObject { return t.content }
 
-// buildContent constructs the normal-mode root layout.  When the log is
-// expanded, a border layout puts the scroll in the center (filling the
-// space between the header and the bottom buttons).  When collapsed,
-// a plain VBox stacks status + header + buttons at the top with no
-// empty gap.
+// buildContent constructs the normal-mode root layout.  A border layout
+// is always used so the button row + config dropdown stays anchored to
+// the bottom of the window regardless of its size.  When the log is
+// expanded the scroll fills the center; when collapsed the center is an
+// empty container (the buttons still sit at the bottom, with the status
+// panel at the top).
 func (t *serviceTab) buildContent(includeLog bool) fyne.CanvasObject {
+	topWithHeader := container.NewVBox(t.topPanel, t.logHeader)
+	var center fyne.CanvasObject
 	if includeLog {
-		topWithHeader := container.NewVBox(t.topPanel, t.logHeader)
-		return container.NewBorder(
-			topWithHeader, // top: status + log header
-			t.buttonsRow,  // bottom: control buttons + config dropdown
-			nil, nil,
-			t.logScroll,   // center: scrollable log
-		)
+		center = t.logScroll
+	} else {
+		center = container.NewVBox() // empty: buttons still anchor to bottom
 	}
-	return container.NewVBox(t.topPanel, t.logHeader, t.buttonsRow)
+	return container.NewBorder(
+		topWithHeader, // top: status + log header
+		t.buttonsRow,  // bottom: control buttons + config dropdown
+		nil, nil,
+		center,        // center: scrollable log (or empty when collapsed)
+	)
 }
 
-// buildInstallContent builds the two-button install UI shown when the
-// binary is not found.  The layout is kept compact (title + path + a
-// centered button row) so it fits in the collapsed window height.
-func (t *serviceTab) buildInstallContent() fyne.CanvasObject {
-	title := widget.NewLabel(T("install.binary_not_found", t.svc.Label))
-	title.Alignment = fyne.TextAlignCenter
-	title.TextStyle = fyne.TextStyle{Bold: true}
-
-	path := widget.NewLabel(t.svc.BinaryPath())
-	path.Alignment = fyne.TextAlignCenter
-
-	selectBtn := widget.NewButton(T("btn.select_file"), t.onSelectBinary)
-	downloadBtn := widget.NewButton(T("btn.download_github"), t.onDownloadBinary)
-
-	buttons := container.NewHBox(selectBtn, downloadBtn)
-	centered := container.NewHBox(layout.NewSpacer(), buttons, layout.NewSpacer())
-
-	return container.NewVBox(title, path, centered)
-}
-
-// --- install-mode button handlers -----------------------------------------
+// --- install button handlers -----------------------------------------
+// The Install button (Start button relabelled when the binary is missing)
+// triggers onDownloadBinary.  onSelectBinary is kept for the local-file
+// install flow.
 
 // onSelectBinary opens a file picker; the chosen path is saved to the
 // config and the tab switches to normal mode.
@@ -429,15 +447,14 @@ func (t *serviceTab) doInstall(tmpBinary, destPath string) {
 	}()
 }
 
-// rebuildForBinaryState swaps the tab content between install and normal
-// mode depending on whether the binary now exists, then notifies the
-// parent app so the AppTabs item is refreshed.
+// rebuildForBinaryState is called after a binary is installed (or
+// removed).  It refreshes the button state (Start ↔ Install, Stop /
+// config-dropdown visibility) and the status panel, then notifies the
+// parent app so the AppTabs item is refreshed.  No content swap is
+// needed — the normal layout is always shown.
 func (t *serviceTab) rebuildForBinaryState() {
-	if t.svc.BinaryExists() {
-		t.enterNormalMode(false)
-	} else {
-		t.content = t.buildInstallContent()
-	}
+	t.refreshButtonState()
+	t.refreshStatus()
 	if t.onRebuild != nil {
 		t.onRebuild()
 	}
@@ -449,12 +466,9 @@ func (t *serviceTab) showError(err error) {
 }
 
 // setLogVisible rebuilds the tab content with or without the log scroll
-// and updates the header chevron.  In install mode (binary missing) this
-// is a no-op — there is no log to toggle.
+// and updates the header chevron.  The button row stays anchored to the
+// bottom in both states (buildContent always uses a border layout).
 func (t *serviceTab) setLogVisible(visible bool) {
-	if !t.svc.BinaryExists() {
-		return
-	}
 	t.content = t.buildContent(visible)
 	t.content.Refresh()
 	if visible {
@@ -488,7 +502,12 @@ func (t *serviceTab) refreshStatus() {
 	t.portVal.SetText(fmt.Sprintf("%d", port))
 	t.autoVal.SetText(autoStr)
 
-	if active {
+	// The Start button label depends on both the binary state and the
+	// service activity: "Install" when the binary is missing, "Restart"
+	// when the service is running, "Start" otherwise.
+	if !t.svc.BinaryExists() {
+		t.startBtn.SetText(T("btn.install"))
+	} else if active {
 		t.startBtn.SetText(T("btn.restart"))
 	} else {
 		t.startBtn.SetText(T("btn.start"))
