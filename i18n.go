@@ -159,6 +159,7 @@ var enStrings = map[string]string{
 	"err.arch_not_found":   "no archive for architecture %s found (available: %s)",
 	"err.binary_not_in_arch": "binary %q not found in archive",
 	"err.no_privilege":     "neither pkexec nor sudo available — cannot install to /usr/local/bin",
+	"err.no_systemd_dir":   "systemd user unit directory not found",
 }
 
 var ruStrings = map[string]string{
@@ -269,6 +270,7 @@ var ruStrings = map[string]string{
 	"err.arch_not_found":   "архив для архитектуры %s не найден (доступно: %s)",
 	"err.binary_not_in_arch": "бинарный файл %q не найден в архиве",
 	"err.no_privilege":     "ни pkexec, ни sudo не доступны — нельзя установить в /usr/local/bin",
+	"err.no_systemd_dir":   "каталог пользовательских unit-файлов systemd не найден",
 }
 
 // builtinStrings returns the built-in string table for code, or nil.

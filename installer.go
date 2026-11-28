@@ -309,12 +309,15 @@ func privilegedCopy(src, dst string) error {
 	return fmt.Errorf(T("err.no_privilege"))
 }
 
-// FinalizeInstall persists the binary path to the config, updates the
-// systemd unit's ExecStart to point at it, and daemon-reloads.  Call
-// this after InstallBinary succeeds.
+// FinalizeInstall persists the binary path to the config, ensures the
+// systemd unit file exists (creating it from the template if the unit
+// is missing — UpdateUnitBinaryPath alone would skip a non-existent
+// unit), and points the unit's ExecStart at the new path.  Call this
+// after InstallBinary succeeds.
 func (s *ServiceDef) FinalizeInstall(destPath string) {
 	s.SetBinaryPath(destPath)
-	UpdateUnitBinaryPath(s)
+	EnsureUnit(s)           // create the unit file if it doesn't exist yet
+	UpdateUnitBinaryPath(s) // rewrite ExecStart to the new path + daemon-reload
 }
 
 // --- version parsing ------------------------------------------------------

@@ -157,11 +157,17 @@ func (t *serviceTab) initNormalWidgets() {
 
 	// --- Control buttons ---
 	// The Start button doubles as the Install button: when the binary is
-	// missing it triggers the download/install flow instead of starting
-	// the service.  refreshButtonState swaps the label accordingly.
+	// missing it triggers the download/install flow, and when the systemd
+	// unit is missing (but the binary exists) it creates the unit —
+	// starting a non-existent unit would only fail.  refreshButtonState
+	// swaps the label to "Install" in both cases.
 	t.startBtn = widget.NewButton(T("btn.start"), func() {
 		if !t.svc.BinaryExists() {
 			t.onDownloadBinary()
+			return
+		}
+		if !t.svc.UnitExists() {
+			t.installUnit()
 			return
 		}
 		if t.svc.IsActive() {
@@ -236,13 +242,14 @@ func (t *serviceTab) logVisibleState() bool {
 }
 
 // refreshButtonState adapts the control buttons to the current binary
-// state.  When the binary is missing the Start button is relabelled
-// "Install" (and triggers the download flow on click), and the Stop
-// button + config dropdown are hidden — there is no service to stop or
-// configure.  When the binary exists the normal Start/Stop controls are
-// shown.  Called on tab creation and after an install completes.
+// and systemd-unit state.  When the binary is missing OR the unit file
+// is missing, the Start button is relabelled "Install" (and triggers the
+// download/unit-create flow on click), and the Stop button + config
+// dropdown are hidden — there is nothing to stop or configure yet.
+// When both exist the normal Start/Stop controls are shown.  Called on
+// tab creation and after an install completes.
 func (t *serviceTab) refreshButtonState() {
-	if !t.svc.BinaryExists() {
+	if !t.svc.BinaryExists() || !t.svc.UnitExists() {
 		t.startBtn.SetText(T("btn.install"))
 		t.stopBtn.Hide()
 		if t.rightSide != nil {
@@ -338,6 +345,19 @@ func (t *serviceTab) onDownloadBinary() {
 	t.downloadWithProgress(func(tmp string) {
 		t.askInstallLocation(tmp)
 	})
+}
+
+// installUnit creates the systemd user unit file for this service (from
+// the template, using the configured binary path) and daemon-reloads, so
+// the service can then be started.  Called by the Install button when
+// the binary exists but the unit file is missing.  On success the button
+// reverts to Start; on error a dialog is shown.
+func (t *serviceTab) installUnit() {
+	if err := EnsureUnit(t.svc); err != nil {
+		t.showError(err)
+		return
+	}
+	t.rebuildForBinaryState()
 }
 
 // onUpdateBinary downloads the latest release and installs it over the
@@ -502,10 +522,12 @@ func (t *serviceTab) refreshStatus() {
 	t.portVal.SetText(fmt.Sprintf("%d", port))
 	t.autoVal.SetText(autoStr)
 
-	// The Start button label depends on both the binary state and the
-	// service activity: "Install" when the binary is missing, "Restart"
-	// when the service is running, "Start" otherwise.
-	if !t.svc.BinaryExists() {
+	// The Start button label depends on the binary + unit state and the
+	// service activity: "Install" when the binary or the systemd unit is
+	// missing, "Restart" when the service is running, "Start" otherwise.
+	// This runs every status-loop tick, so it must agree with
+	// refreshButtonState (which also hides Stop / the dropdown).
+	if !t.svc.BinaryExists() || !t.svc.UnitExists() {
 		t.startBtn.SetText(T("btn.install"))
 	} else if active {
 		t.startBtn.SetText(T("btn.restart"))

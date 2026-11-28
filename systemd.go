@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,12 +27,17 @@ func systemdUserDir() string {
 	return filepath.Join(home, ".config", "systemd", "user")
 }
 
-// EnsureSystemdUnits checks whether the wireproxy, byedpi and resume
-// monitor user units exist on disk.  Any that are missing are written
-// from the templates below (using the configured binary paths),
-// systemctl --user daemon-reload is run so systemd picks them up, and
-// the resume monitor is enabled and started so it watches for
-// wake-from-sleep immediately.
+// EnsureSystemdUnits sets up the infrastructure units the app itself
+// relies on: the resume monitor (proxycontrol-resume.service, which
+// restarts proxies after wake-from-sleep) and the background listener
+// (proxycontrol-bg.service).  systemctl --user daemon-reload is run so
+// systemd picks them up, and the resume monitor is enabled and started
+// so it watches for wake-from-sleep immediately.
+//
+// The per-service proxy units (wireproxy.service, byedpi.service,
+// nodpi.service) are NOT created here — each service tab shows an
+// Install button when its unit is missing, so the user opts in instead
+// of having units silently written on every launch.
 //
 // Existing unit files are left untouched — the user may have customized
 // them.  Safe to call on every launch: every step is idempotent.
@@ -44,8 +50,6 @@ func EnsureSystemdUnits(cfg *Config) {
 		return
 	}
 
-	wpSvc := NewService("wireproxy", cfg)
-	bdSvc := NewService("byedpi", cfg)
 	ndSvc := NewService("nodpi", cfg)
 
 	// The resume helper script lives next to the configs so it is easy
@@ -53,9 +57,6 @@ func EnsureSystemdUnits(cfg *Config) {
 	resumeScriptPath := filepath.Join(configDir(), resumeScriptName)
 
 	created := false
-	created = writeIfMissing(filepath.Join(dir, wpSvc.UnitName), unitContent(wpSvc)) || created
-	created = writeIfMissing(filepath.Join(dir, bdSvc.UnitName), unitContent(bdSvc)) || created
-	created = writeIfMissing(filepath.Join(dir, ndSvc.UnitName), unitContent(ndSvc)) || created
 	created = writeIfMissing(resumeScriptPath, resumeMonitorScript) || created
 	created = writeIfMissing(filepath.Join(dir, resumeUnitName), resumeMonitorUnit) || created
 
@@ -78,6 +79,29 @@ func EnsureSystemdUnits(cfg *Config) {
 	// ConditionPathExists skips the start cleanly (no failure loop).
 	_ = exec.Command("systemctl", "--user", "enable", resumeUnitName).Run()
 	_ = exec.Command("systemctl", "--user", "start", resumeUnitName).Run()
+}
+
+// EnsureUnit writes the systemd user unit file for svc from its template
+// (using the currently configured binary path) and runs daemon-reload so
+// systemd picks it up.  It does nothing if the unit already exists —
+// user customisations are preserved.  Called by the service tab's
+// Install button when the unit is missing but the binary is present.
+func EnsureUnit(svc *ServiceDef) error {
+	dir := systemdUserDir()
+	if dir == "" {
+		return fmt.Errorf(T("err.no_systemd_dir"))
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	unitPath := filepath.Join(dir, svc.UnitName)
+	if _, err := os.Stat(unitPath); err == nil {
+		return nil // already exists; leave it untouched
+	}
+	if err := os.WriteFile(unitPath, []byte(unitContent(svc)), 0o644); err != nil {
+		return err
+	}
+	return exec.Command("systemctl", "--user", "daemon-reload").Run()
 }
 
 // UpdateUnitBinaryPath rewrites the service's unit file so its
