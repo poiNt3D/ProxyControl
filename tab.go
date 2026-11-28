@@ -31,14 +31,15 @@ type serviceTab struct {
 	onSettings func()
 	onToggleLog func()
 
-	// Status panel: separate field widgets instead of one pipe-joined string.
-	stateDot  *canvas.Circle // colored circle: green=running, red=stopped
+	// Status row: two indicators — service (left) and connection (right),
+	// each a coloured canvas.Circle + a state label.  Port and autostart
+	// are shown in the settings dialog, not in the status row.
+	stateDot  *canvas.Circle // service: green=running, red=stopped
 	stateText *widget.Label
-	portVal   *widget.Label
-	autoVal   *widget.Label
+	connDot   *canvas.Circle // connection: green=ok, red=failed
+	connText  *widget.Label
 
-	network     *widget.Label
-	topPanel    fyne.CanvasObject // status row + network label (reused in buildContent)
+	topPanel    fyne.CanvasObject // status row (reused in buildContent)
 	buttonsRow  fyne.CanvasObject // control buttons + config dropdown (reused)
 	logLabel    *widget.Label
 	logScroll   *container.Scroll
@@ -57,14 +58,41 @@ type serviceTab struct {
 	netBusy bool
 }
 
-// newStatusField builds a labelled key+value pair: a dim key label and a
-// bold value label side by side.  Returns the value label (so it can be
-// updated at runtime) and the container holding both.
-func newStatusField(key string) (*widget.Label, fyne.CanvasObject) {
-	k := widget.NewLabel(key)
-	v := widget.NewLabel("")
-	v.TextStyle = fyne.TextStyle{Bold: true}
-	return v, container.NewHBox(k, v)
+// newDotCell wraps a canvas.Circle in a fixed-size cell with a transparent
+// 6px spacer above it.  The HBox top-aligns children, so without the spacer
+// the 14px circle would sit at the top of the ~22px text row; the spacer
+// (plus VBox padding ≈10px) shifts it down to align with the text.
+func newDotCell(dot *canvas.Circle) fyne.CanvasObject {
+	inner := container.NewGridWrap(fyne.NewSize(14, 14), dot)
+	spacer := container.NewGridWrap(fyne.NewSize(14, 6),
+		canvas.NewRectangle(color.Transparent))
+	return container.NewVBox(spacer, inner)
+}
+
+// statusDotColor returns green for a good state (service running or
+// connection ok) and red for a bad one.  Shared by both indicators so the
+// service and connection dots always use the same palette.
+func statusDotColor(good bool) color.Color {
+	if good {
+		return color.NRGBA{R: 40, G: 180, B: 40, A: 255} // green
+	}
+	return color.NRGBA{R: 200, G: 40, B: 40, A: 255} // red
+}
+
+// serviceStateText returns the service indicator's state word.
+func serviceStateText(active bool) string {
+	if active {
+		return "Запущен"
+	}
+	return "Остановлен"
+}
+
+// connectionStateText returns the connection indicator's state word.
+func connectionStateText(ok bool) string {
+	if ok {
+		return "OK"
+	}
+	return "Ошибка"
 }
 
 // newServiceTab creates the tab UI and starts its refresh goroutines.
@@ -79,40 +107,35 @@ func newServiceTab(svc *ServiceDef, cfg *Config, win fyne.Window,
 		onToggleLog: onToggleLog,
 	}
 
-	// --- Status panel (structured fields, no pipe separators) ---
-	titleLabel := widget.NewLabel(svc.Label)
-	titleLabel.TextStyle = fyne.TextStyle{Bold: true}
-
-	// Colored status indicator: a canvas.Circle in a fixed-size cell so
-	// the HBox reserves space for it (canvas primitives have zero MinSize).
-	// The HBox top-aligns children, so the 14px circle would sit at the
-	// top of the ~22px text row. A transparent 6px spacer above it (plus
-	// VBox padding ≈10px total) shifts it down to align with the text.
+	// --- Status row: "Сервис <dot> <state>  [spacer]  Соединение <dot> <state>" ---
+	// One row, two indicators: the service state on the left and the
+	// connection state on the right, with a spacer between so they spread
+	// to the window edges.  Port and autostart are omitted — they live in
+	// the settings dialog now.
 	t.stateDot = canvas.NewCircle(color.NRGBA{R: 200, G: 40, B: 40, A: 255}) // red initially
-	dotInner := container.NewGridWrap(fyne.NewSize(14, 14), t.stateDot)
-	dotSpacer := container.NewGridWrap(fyne.NewSize(14, 6),
-		canvas.NewRectangle(color.Transparent))
-	dotCell := container.NewVBox(dotSpacer, dotInner)
-
 	t.stateText = widget.NewLabel("Остановлен")
 	t.stateText.TextStyle = fyne.TextStyle{Bold: true}
 
-	portVal, portField := newStatusField("Порт")
-	t.portVal = portVal
-	autoVal, autoField := newStatusField("Автозапуск")
-	t.autoVal = autoVal
+	t.connDot = canvas.NewCircle(color.NRGBA{R: 200, G: 40, B: 40, A: 255}) // red initially
+	t.connText = widget.NewLabel("Ошибка")
+	t.connText.TextStyle = fyne.TextStyle{Bold: true}
+
+	serviceLbl := widget.NewLabel("Сервис")
+	serviceLbl.TextStyle = fyne.TextStyle{Bold: true}
+	connLbl := widget.NewLabel("Соединение")
+	connLbl.TextStyle = fyne.TextStyle{Bold: true}
 
 	statusRow := container.NewHBox(
-		titleLabel,
-		dotCell,
+		serviceLbl,
+		newDotCell(t.stateDot),
 		t.stateText,
 		layout.NewSpacer(),
-		portField,
-		autoField,
+		connLbl,
+		newDotCell(t.connDot),
+		t.connText,
 	)
 
-	t.network = widget.NewLabel("")
-	t.topPanel = container.NewVBox(statusRow, t.network)
+	t.topPanel = statusRow
 
 	// --- Log panel (collapsible) ---
 	// The header bar is always visible — it acts as the placeholder when
@@ -246,27 +269,14 @@ func (t *serviceTab) setLogVisible(visible bool) {
 
 // --- refresh functions (each safe to call from a goroutine) ----------------
 
-// refreshStatus updates the status field widgets and the Start button text.
+// refreshStatus updates the service indicator and the Start button text.
+// Port and autostart are no longer shown here — they live in the settings
+// dialog.
 func (t *serviceTab) refreshStatus() {
 	active := t.svc.IsActive()
-	enabled := t.svc.IsEnabled()
-	port := t.svc.Port()
-
-	if active {
-		t.stateDot.FillColor = color.NRGBA{R: 40, G: 180, B: 40, A: 255} // green
-		t.stateText.SetText("Запущен")
-	} else {
-		t.stateDot.FillColor = color.NRGBA{R: 200, G: 40, B: 40, A: 255} // red
-		t.stateText.SetText("Остановлен")
-	}
+	t.stateDot.FillColor = statusDotColor(active)
+	t.stateText.SetText(serviceStateText(active))
 	t.stateDot.Refresh()
-
-	autoStr := "Выкл"
-	if enabled {
-		autoStr = "Вкл"
-	}
-	t.portVal.SetText(fmt.Sprintf("%d", port))
-	t.autoVal.SetText(autoStr)
 
 	if active {
 		t.startBtn.SetText("♻ Рестарт")
@@ -324,7 +334,10 @@ func (t *serviceTab) refreshLog() {
 }
 
 // refreshNetwork runs the connectivity check in a goroutine (it involves
-// a curl call with up to 8 s timeout) and updates the label when done.
+// a curl call with up to 8 s timeout) and updates the connection
+// indicator when done.  The connection is green only when the service is
+// running AND the probe through it succeeds; stopped or unreachable both
+// show red.
 func (t *serviceTab) refreshNetwork() {
 	t.netMu.Lock()
 	if t.netBusy {
@@ -341,14 +354,21 @@ func (t *serviceTab) refreshNetwork() {
 			t.netMu.Unlock()
 		}()
 
-		active := t.svc.IsActive()
-		port := t.svc.Port()
-		if !active {
-			t.network.SetText(fmt.Sprintf("⏸ Сервис остановлен (порт :%d)", port))
+		if !t.svc.IsActive() {
+			t.setConnection(false)
 			return
 		}
-		t.network.SetText(CheckNetwork(port))
+		t.setConnection(CheckNetwork(t.svc.Port()))
 	}()
+}
+
+// setConnection updates the connection indicator: green "OK" when the
+// probe succeeded, red "Ошибка" otherwise (also used when the service is
+// stopped).
+func (t *serviceTab) setConnection(ok bool) {
+	t.connDot.FillColor = statusDotColor(ok)
+	t.connText.SetText(connectionStateText(ok))
+	t.connDot.Refresh()
 }
 
 // --- background loops ------------------------------------------------------

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os/exec"
 	"strconv"
 )
@@ -10,9 +9,10 @@ import (
 // reach the internet.  It runs curl through the proxy with a short
 // timeout — the same approach the bash version used.
 //
-// Returns a human-readable status string (in Russian, matching the
-// original UI language).
-func CheckNetwork(port int) string {
+// Returns true if the probe succeeded (the proxy is up and forwarding),
+// false otherwise.  The caller maps the result to the connection
+// indicator (see serviceTab.setConnection).
+func CheckNetwork(port int) bool {
 	addr := "127.0.0.1:" + strconv.Itoa(port)
 	cmd := exec.Command("curl",
 		"--socks5-hostname", addr,
@@ -21,8 +21,5 @@ func CheckNetwork(port int) string {
 		"--max-time", "8",
 		"https://www.google.com",
 	)
-	if err := cmd.Run(); err != nil {
-		return fmt.Sprintf("❌ НЕТ СОЕДИНЕНИЯ (SOCKS5 :%d не отвечает)", port)
-	}
-	return fmt.Sprintf("⚡ ПОДКЛЮЧЕНО (SOCKS5 :%d работает)", port)
+	return cmd.Run() == nil
 }
