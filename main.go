@@ -29,6 +29,13 @@ func main() {
 		runBackground()
 		return
 	}
+	// --resume runs the suspend/resume monitor (proxycontrol-resume.service).
+	// It listens for the login1 PrepareForSleep D-Bus signal and restarts the
+	// active proxy services when the system wakes up.
+	if len(os.Args) > 1 && os.Args[1] == "--resume" {
+		runResumeMonitor()
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--test-install" {
 		testInstaller()
 		return
