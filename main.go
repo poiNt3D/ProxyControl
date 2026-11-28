@@ -68,9 +68,9 @@ func main() {
 		"nodpi":     ndSvc,
 	}
 
-	pa.wpTab = newServiceTab(wpSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
-	pa.bdTab = newServiceTab(bdSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
-	pa.ndTab = newServiceTab(ndSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
+	pa.wpTab = newServiceTab(wpSvc, cfg, w, pa.toggleLog, pa.rebuildTab)
+	pa.bdTab = newServiceTab(bdSvc, cfg, w, pa.toggleLog, pa.rebuildTab)
+	pa.ndTab = newServiceTab(ndSvc, cfg, w, pa.toggleLog, pa.rebuildTab)
 
 	// Combined (Общий) mode: the SOCKS5 listener on :8880 now runs in a
 	// separate background process (proxycontrol-bg.service) so it survives
@@ -129,28 +129,15 @@ func main() {
 	// Check for binary updates on startup if the user opted in.
 	go pa.checkUpdatesOnStartup()
 
-	// --show-settings: open the settings dialog 1s after launch (for
-	// screenshots / automated testing).
+	// --show-settings: open the general settings dialog 1s after launch
+	// (for screenshots / automated testing).
 	if len(os.Args) > 1 && os.Args[1] == "--show-settings" {
 		time.AfterFunc(1*time.Second, func() {
-			w.Resize(fyne.NewSize(560, 520))
-			time.AfterFunc(300*time.Millisecond, func() {
-				pa.showSettings()
-			})
+			showGeneralSettingsDialog(w, cfg, func() {})
 		})
 	}
 
 	w.ShowAndRun()
-}
-
-// showSettings opens the settings dialog.  After the user applies changes,
-// both tabs are refreshed so the new ports / autostart state is visible.
-func (pa *ProxyApp) showSettings() {
-	showSettingsDialog(pa.win, pa.cfg, func() {
-		pa.wpTab.refreshAll()
-		pa.bdTab.refreshAll()
-		pa.ndTab.refreshAll()
-	})
 }
 
 // rebuildTab is called by a service tab after it swaps its content

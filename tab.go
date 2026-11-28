@@ -37,7 +37,6 @@ type serviceTab struct {
 	svc         *ServiceDef
 	cfg         *Config
 	win         fyne.Window
-	onSettings  func()
 	onToggleLog func()
 	onRebuild   func() // called after content is swapped (install → normal)
 
@@ -83,13 +82,12 @@ func newStatusField(key string) (*widget.Label, fyne.CanvasObject) {
 // the tab starts in install mode (two buttons); otherwise it starts in
 // normal mode with the background refresh loops running.
 func newServiceTab(svc *ServiceDef, cfg *Config, win fyne.Window,
-	onSettings func(), onToggleLog func(), onRebuild func()) *serviceTab {
+	onToggleLog func(), onRebuild func()) *serviceTab {
 
 	t := &serviceTab{
 		svc:         svc,
 		cfg:         cfg,
 		win:         win,
-		onSettings:  onSettings,
 		onToggleLog: onToggleLog,
 		onRebuild:   onRebuild,
 	}
@@ -178,7 +176,9 @@ func (t *serviceTab) initNormalWidgets() {
 		t.refreshStatus()
 	})
 
-	settingsBtn := widget.NewButton(T("btn.settings"), t.onSettings)
+	settingsBtn := widget.NewButton(T("btn.settings"), func() {
+		showServiceSettingsDialog(t.win, t.svc, t.cfg, t.refreshAll)
+	})
 
 	leftBtns := container.NewHBox(t.startBtn, stopBtn, settingsBtn)
 

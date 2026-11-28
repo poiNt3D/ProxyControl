@@ -83,6 +83,12 @@ func newCombinedTab(services map[string]*ServiceDef, win fyne.Window, cfg *Confi
 
 	splitRow := container.NewHBox(t.splitCheck, splitBtn)
 
+	// General settings (language, update check) — these are not tied to
+	// any one service, so they live on the Combined tab.
+	settingsBtn := widget.NewButton(T("btn.settings"), func() {
+		showGeneralSettingsDialog(t.win, t.cfg, func() {})
+	})
+
 	// Set the checkbox without triggering the callback (suppress is
 	// still true from the radio init below, but set it here too for
 	// clarity).
@@ -97,7 +103,7 @@ func newCombinedTab(services map[string]*ServiceDef, win fyne.Window, cfg *Confi
 	t.radio.SetSelected(labelForKey(saved))
 	t.suppress = false
 
-	t.content = container.NewVBox(title, t.status, t.radio, splitRow, t.splitLabel)
+	t.content = container.NewVBox(title, t.status, t.radio, splitRow, t.splitLabel, settingsBtn)
 	return t
 }
 
