@@ -27,6 +27,7 @@ type combinedTab struct {
 
 	radio        *widget.RadioGroup
 	status       *widget.Label
+	startBtn     *widget.Button // label toggles Start/Restart like service tabs
 	splitCheck   *widget.Check
 	splitLabel   *widget.Label
 	splitDomains []string // loaded from ~/.config/proxycontrol/.split_domains
@@ -84,27 +85,28 @@ func newCombinedTab(services map[string]*ServiceDef, win fyne.Window, cfg *Confi
 	splitRow := container.NewHBox(t.splitCheck, splitBtn)
 
 	// Control buttons for the background proxy service
-	// (proxycontrol-bg.service).  These complement the radio: the radio
-	// selects which backend to chain to (and starts/stops accordingly),
-	// while these buttons give direct Start/Stop/Restart control.  The
-	// Settings button (language, update check) is grouped with them.
-	startBtn := widget.NewButton(T("btn.start"), func() {
-		_ = BgStart()
+	// (proxycontrol-bg.service).  These mirror the service tabs: a single
+	// Start button whose label switches to "Restart" when the service is
+	// already running (see refreshStatus), plus Stop and Settings.  The
+	// radio selects which backend to chain to; these buttons give direct
+	// service control.
+	t.startBtn = widget.NewButton(T("btn.start"), func() {
+		if BgIsActive() {
+			_ = BgRestart()
+		} else {
+			_ = BgStart()
+		}
 		t.refreshStatus()
 	})
 	stopBtn := widget.NewButton(T("btn.stop"), func() {
 		_ = BgStop()
 		t.refreshStatus()
 	})
-	restartBtn := widget.NewButton(T("btn.restart"), func() {
-		_ = BgRestart()
-		t.refreshStatus()
-	})
 	settingsBtn := widget.NewButton(T("btn.settings"), func() {
 		showGeneralSettingsDialog(t.win, t.cfg, func() {})
 	})
 
-	buttonRow := container.NewHBox(startBtn, stopBtn, restartBtn, settingsBtn)
+	buttonRow := container.NewHBox(t.startBtn, stopBtn, settingsBtn)
 
 	// Set the checkbox without triggering the callback (suppress is
 	// still true from the radio init below, but set it here too for
@@ -180,8 +182,16 @@ func (t *combinedTab) applySplit() {
 }
 
 // refreshStatus updates the one-line status label from the background
-// service state and backend service activity.
+// service state and backend service activity, and toggles the Start
+// button label between "Start" and "Restart" to match the service tabs.
 func (t *combinedTab) refreshStatus() {
+	// Toggle the Start button label first — runs regardless of which
+	// early-return branch is taken below.
+	if BgIsActive() {
+		t.startBtn.SetText(T("btn.restart"))
+	} else {
+		t.startBtn.SetText(T("btn.start"))
+	}
 	if !BgIsActive() {
 		t.status.SetText(T("combined.status_off"))
 		return
