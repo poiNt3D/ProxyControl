@@ -7,7 +7,7 @@ Single binary, no runtime dependencies on Python/Node/Electron. Controls systemd
 ## Features
 
 - **Tabbed UI** — switch between WireProxy and ByeDPI at the top of the window (the thing YAD couldn't do).
-- **Per-service status** — live indicator (🟢 running / 🔴 stopped), port, autostart state.
+- **Per-service status** — a status row with two indicators: the service state (🟢 running / 🔴 stopped) and the connection state (🟢 OK / 🔴 failed), probed through the proxy every few seconds. Port and autostart are shown in the settings dialog.
 - **Log viewer** — tails `journalctl --user -u <service>` (or the log file if the unit appends to one), auto-scrolling, refreshed every 3 s.
 - **Control buttons** — Start / Restart / Stop / Settings, in a horizontal row.
 - **Network check** — verifies SOCKS5 connectivity by running `curl --socks5-hostname` through the service port every 10 s.
@@ -210,10 +210,10 @@ defaulting to `/usr/local/bin/wireproxy` and `/usr/local/bin/byedpi`).  If the
 configured path is empty or the file does not exist there, the tab hides the
 status panel, log and control buttons and shows two buttons instead:
 
-- **📁 Выбрать файл** — opens a file picker.  Pick an existing binary on disk
+- **📁 Select file** — opens a file picker.  Pick an existing binary on disk
   and its path is saved to the config.  No copying is done; the file stays
   where it is.
-- **⬇ Скачать с GitHub** — fetches the latest release from the configured
+- **⬇ Download from GitHub** — fetches the latest release from the configured
   fork, downloads the `.tar.gz` matching your architecture, and extracts the
   binary.  You then choose where to install it:
   - **`~/.local/bin`** — your user bin directory (no privileges needed).
@@ -227,7 +227,7 @@ switches to the normal status/controls view.
 
 #### Forks
 
-The Settings dialog has a **Форк WireProxy (GitHub)** and a **Форк ByeDPI
+The Settings dialog has a **WireProxy fork (GitHub)** and a **ByeDPI fork
 (GitHub)** field where you can enter any `owner/repo` slug to download from
 a different fork.  Defaults:
 
@@ -242,11 +242,11 @@ a different fork.  Defaults:
 
 #### Update checking
 
-The Settings dialog has an **Обновления** checkbox: *«проверять обновления
-бинарных файлов при запуске»*.  When enabled, ProxyControl checks each
+The Settings dialog has an **Updates** checkbox: *check for binary updates
+on startup*.  When enabled, ProxyControl checks each
 installed binary's `--version` output against the latest GitHub release tag
 on startup.  If a newer version is available, a dialog lists the services
-with their current → latest versions and a **Скачать** button for each —
+with their current → latest versions and a **Download** button for each —
 clicking it downloads the new release and installs it over the existing
 binary (using `pkexec`/`sudo` if the binary is in `/usr/local/bin`).
 
