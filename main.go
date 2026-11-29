@@ -21,11 +21,21 @@ type ProxyApp struct {
 	wpTab        *serviceTab
 	bdTab        *serviceTab
 	ndTab        *serviceTab
-	cm           *CombinedMode
 	logCollapsed bool
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--background" {
+		runBackground()
+		return
+	}
+	// --resume runs the suspend/resume monitor (proxycontrol-resume.service).
+	// It listens for the login1 PrepareForSleep D-Bus signal and restarts the
+	// active proxy services when the system wakes up.
+	if len(os.Args) > 1 && os.Args[1] == "--resume" {
+		runResumeMonitor()
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--test-install" {
 		testInstaller()
 		return
@@ -65,15 +75,14 @@ func main() {
 		"nodpi":     ndSvc,
 	}
 
-	pa.wpTab = newServiceTab(wpSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
-	pa.bdTab = newServiceTab(bdSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
-	pa.ndTab = newServiceTab(ndSvc, cfg, w, pa.showSettings, pa.toggleLog, pa.rebuildTab)
+	pa.wpTab = newServiceTab(wpSvc, cfg, w, pa.toggleLog, pa.rebuildTab)
+	pa.bdTab = newServiceTab(bdSvc, cfg, w, pa.toggleLog, pa.rebuildTab)
+	pa.ndTab = newServiceTab(ndSvc, cfg, w, pa.toggleLog, pa.rebuildTab)
 
-	// Combined (Общий) mode: SOCKS5 listener on :8880 that chains to the
-	// selected backend.  Built before the tabs so the first tab item is
-	// the combined radio control.
-	pa.cm = &CombinedMode{}
-	pa.cmTab = newCombinedTab(pa.cm, services, w)
+	// Combined (Общий) mode: the SOCKS5 listener on :8880 now runs in a
+	// separate background process (proxycontrol-bg.service) so it survives
+	// GUI closure.  The combined tab controls that service via systemd.
+	pa.cmTab = newCombinedTab(services, w, cfg)
 	go pa.cmTab.statusLoop()
 
 	pa.tabs = container.NewAppTabs(
@@ -113,7 +122,6 @@ func main() {
 
 	w.SetContent(pa.tabs)
 	w.SetOnClosed(func() {
-		pa.cm.Stop() // close the combined listener on exit
 		a.Quit()
 	})
 
@@ -128,28 +136,31 @@ func main() {
 	// Check for binary updates on startup if the user opted in.
 	go pa.checkUpdatesOnStartup()
 
-	// --show-settings: open the settings dialog 1s after launch (for
-	// screenshots / automated testing).
+	// --show-settings: open the general settings dialog 1s after launch
+	// (for screenshots / automated testing).
 	if len(os.Args) > 1 && os.Args[1] == "--show-settings" {
 		time.AfterFunc(1*time.Second, func() {
-			w.Resize(fyne.NewSize(560, 520))
-			time.AfterFunc(300*time.Millisecond, func() {
-				pa.showSettings()
-			})
+			showGeneralSettingsDialog(w, cfg, func() {})
 		})
 	}
 
-	w.ShowAndRun()
-}
+	// --show-service-settings: open one service's settings dialog 1s
+	// after launch (for screenshots / automated testing).  Optional arg 2
+	// selects the service: wireproxy | byedpi | nodpi (default wireproxy).
+	if len(os.Args) > 1 && os.Args[1] == "--show-service-settings" {
+		key := "wireproxy"
+		if len(os.Args) > 2 {
+			key = os.Args[2]
+		}
+		svcMap := map[string]*ServiceDef{"wireproxy": wpSvc, "byedpi": bdSvc, "nodpi": ndSvc}
+		if svc, ok := svcMap[key]; ok {
+			time.AfterFunc(1*time.Second, func() {
+				showServiceSettingsDialog(w, svc, cfg, func() {})
+			})
+		}
+	}
 
-// showSettings opens the settings dialog.  After the user applies changes,
-// both tabs are refreshed so the new ports / autostart state is visible.
-func (pa *ProxyApp) showSettings() {
-	showSettingsDialog(pa.win, pa.cfg, func() {
-		pa.wpTab.refreshAll()
-		pa.bdTab.refreshAll()
-		pa.ndTab.refreshAll()
-	})
+	w.ShowAndRun()
 }
 
 // rebuildTab is called by a service tab after it swaps its content

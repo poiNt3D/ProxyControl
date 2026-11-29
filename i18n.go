@@ -71,18 +71,21 @@ var enStrings = map[string]string{
 	"combined.status_active":     "⚡ 127.0.0.1:%d → %s :%d",
 	"combined.status_stopped":    "⚠ %s stopped — connections via :8880 will fail",
 
-	// service status panel
-	"status.stopped":        "Stopped",
-	"status.running":        "Running",
-	"status.port":           "Port",
-	"status.autostart":      "Autostart",
-	"status.autostart_on":   "On",
-	"status.autostart_off":  "Off",
-	"status.svc_stopped":    "⏸ Service stopped (port :%d)",
+	// split tunneling (combined mode)
+	"split.enable":        "Split tunneling",
+	"split.domains_btn":   "Domain list…",
+	"split.domains_title": "Split tunneling domains",
+	"split.hint":          "One domain per line. Wildcards: *.example.com matches subdomains, * matches everything.",
+	"split.status_on":     "Split: %d domain(s) — proxy only for matches",
 
-	// network check
-	"net.no_conn":   "❌ NO CONNECTION (%s :%d not responding)",
-	"net.connected": "⚡ CONNECTED (%s :%d working)",
+	// service status row: "Service <dot> <state>  [spacer]  Connection <dot> <state>"
+	// Port and autostart are shown in the settings dialog, not in the status row.
+	"status.service":    "Service",
+	"status.connection": "Connection",
+	"status.stopped":    "Stopped",
+	"status.running":    "Running",
+	"status.ok":         "OK",
+	"status.failed":     "Failed",
 
 	// log panel
 	"log.collapsed": "Log ▸",
@@ -99,6 +102,7 @@ var enStrings = map[string]string{
 	"btn.start":          "▶ Start",
 	"btn.restart":        "♻ Restart",
 	"btn.stop":           "⏹ Stop",
+	"btn.install":        "⬇ Install",
 	"btn.settings":       "⚙ Settings",
 	"btn.open":           "Open",
 	"btn.apply":          "Apply",
@@ -106,6 +110,7 @@ var enStrings = map[string]string{
 	"btn.download":       "Download",
 	"btn.close":          "Close",
 	"btn.select_file":    "📁 Select file",
+	"btn.browse":         "Browse",
 	"btn.download_github": "⬇ Download from GitHub",
 
 	// install mode
@@ -122,21 +127,17 @@ var enStrings = map[string]string{
 
 	// settings dialog
 	"settings.title":             "ProxyControl Settings",
+	"settings.service_title":     "%s Settings",
+	"settings.title_general":     "General Settings",
 	"settings.language":          "Language",
+	"settings.autostart":         "Autostart",
 	"settings.autostart_check":   "enable autostart",
 	"settings.check_updates":     "check for binary updates on startup",
-	"settings.autostart_wp":      "WireProxy autostart",
-	"settings.port_wp":           "WireProxy port (SOCKS5)",
-	"settings.fork_wp":           "WireProxy fork (GitHub)",
-	"settings.folder_wp":         "WireProxy folder",
-	"settings.autostart_bd":      "ByeDPI autostart",
-	"settings.port_bd":           "ByeDPI port (SOCKS5)",
-	"settings.fork_bd":           "ByeDPI fork (GitHub)",
-	"settings.folder_bd":         "ByeDPI folder",
-	"settings.autostart_nd":      "NoDPI autostart",
-	"settings.port_nd":           "NoDPI port (HTTP)",
-	"settings.fork_nd":           "NoDPI fork (GitHub)",
-	"settings.folder_nd":         "NoDPI folder",
+	"settings.port_proto":        "Port (%s)",
+	"settings.fork":              "Fork (GitHub)",
+	"settings.folder":            "Folder",
+	"settings.binary_path":       "Binary path",
+	"settings.binary_not_found":  "binary not found at this path",
 	"settings.updates":           "Updates",
 	"settings.port_not_number":   "must be a number",
 	"settings.port_range":        "port must be 1–65535",
@@ -157,6 +158,7 @@ var enStrings = map[string]string{
 	"err.arch_not_found":   "no archive for architecture %s found (available: %s)",
 	"err.binary_not_in_arch": "binary %q not found in archive",
 	"err.no_privilege":     "neither pkexec nor sudo available — cannot install to /usr/local/bin",
+	"err.no_systemd_dir":   "systemd user unit directory not found",
 }
 
 var ruStrings = map[string]string{
@@ -179,18 +181,21 @@ var ruStrings = map[string]string{
 	"combined.status_active":     "⚡ 127.0.0.1:%d → %s :%d",
 	"combined.status_stopped":    "⚠ %s остановлен — соединения через :8880 не пройдут",
 
-	// service status panel
-	"status.stopped":        "Остановлен",
-	"status.running":        "Запущен",
-	"status.port":           "Порт",
-	"status.autostart":      "Автозапуск",
-	"status.autostart_on":   "Вкл",
-	"status.autostart_off":  "Выкл",
-	"status.svc_stopped":    "⏸ Сервис остановлен (порт :%d)",
+	// split tunneling (combined mode)
+	"split.enable":        "Раздельное туннелирование",
+	"split.domains_btn":   "Список доменов…",
+	"split.domains_title": "Домены раздельного туннелирования",
+	"split.hint":          "По одному домену на строку. Маски: *.example.com — поддомены, * — все домены.",
+	"split.status_on":     "Сплит: %d домен(ов) — прокси только для совпадений",
 
-	// network check
-	"net.no_conn":   "❌ НЕТ СОЕДИНЕНИЯ (%s :%d не отвечает)",
-	"net.connected": "⚡ ПОДКЛЮЧЕНО (%s :%d работает)",
+	// service status row: "Service <dot> <state>  [spacer]  Connection <dot> <state>"
+	// Port and autostart are shown in the settings dialog, not in the status row.
+	"status.service":    "Сервис",
+	"status.connection": "Соединение",
+	"status.stopped":    "Остановлен",
+	"status.running":    "Запущен",
+	"status.ok":         "OK",
+	"status.failed":     "Ошибка",
 
 	// log panel
 	"log.collapsed": "Лог ▸",
@@ -207,6 +212,7 @@ var ruStrings = map[string]string{
 	"btn.start":          "▶ Старт",
 	"btn.restart":        "♻ Рестарт",
 	"btn.stop":           "⏹ Стоп",
+	"btn.install":        "⬇ Установить",
 	"btn.settings":       "⚙ Настройки",
 	"btn.open":           "Открыть",
 	"btn.apply":          "Применить",
@@ -214,6 +220,7 @@ var ruStrings = map[string]string{
 	"btn.download":       "Скачать",
 	"btn.close":          "Закрыть",
 	"btn.select_file":    "📁 Выбрать файл",
+	"btn.browse":         "Обзор",
 	"btn.download_github": "⬇ Скачать с GitHub",
 
 	// install mode
@@ -230,21 +237,17 @@ var ruStrings = map[string]string{
 
 	// settings dialog
 	"settings.title":             "Настройки ProxyControl",
+	"settings.service_title":     "Настройки %s",
+	"settings.title_general":     "Общие настройки",
 	"settings.language":          "Язык",
+	"settings.autostart":         "Автозапуск",
 	"settings.autostart_check":   "включить автозапуск",
 	"settings.check_updates":     "проверять обновления бинарных файлов при запуске",
-	"settings.autostart_wp":      "Автозапуск WireProxy",
-	"settings.port_wp":           "Порт WireProxy (SOCKS5)",
-	"settings.fork_wp":           "Форк WireProxy (GitHub)",
-	"settings.folder_wp":         "Папка WireProxy",
-	"settings.autostart_bd":      "Автозапуск ByeDPI",
-	"settings.port_bd":           "Порт ByeDPI (SOCKS5)",
-	"settings.fork_bd":           "Форк ByeDPI (GitHub)",
-	"settings.folder_bd":         "Папка ByeDPI",
-	"settings.autostart_nd":      "Автозапуск NoDPI",
-	"settings.port_nd":           "Порт NoDPI (HTTP)",
-	"settings.fork_nd":           "Форк NoDPI (GitHub)",
-	"settings.folder_nd":         "Папка NoDPI",
+	"settings.port_proto":        "Порт (%s)",
+	"settings.fork":              "Форк (GitHub)",
+	"settings.folder":            "Папка",
+	"settings.binary_path":       "Путь к бинарному файлу",
+	"settings.binary_not_found":  "бинарный файл не найден по этому пути",
 	"settings.updates":           "Обновления",
 	"settings.port_not_number":   "должно быть число",
 	"settings.port_range":        "порт должен быть 1–65535",
@@ -265,6 +268,7 @@ var ruStrings = map[string]string{
 	"err.arch_not_found":   "архив для архитектуры %s не найден (доступно: %s)",
 	"err.binary_not_in_arch": "бинарный файл %q не найден в архиве",
 	"err.no_privilege":     "ни pkexec, ни sudo не доступны — нельзя установить в /usr/local/bin",
+	"err.no_systemd_dir":   "каталог пользовательских unit-файлов systemd не найден",
 }
 
 // builtinStrings returns the built-in string table for code, or nil.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -11,17 +12,135 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// showSettingsDialog opens a modal form with a language selector,
-// autostart checkboxes, port entries, fork-slug fields, an update-check
-// toggle, and "open folder" buttons for each service.  When the user
-// clicks Apply the changes are persisted and applied to systemd; if the
-// language changed, a restart notice is shown.
-func showSettingsDialog(win fyne.Window, cfg *Config, onApplied func()) {
-	wpSvc := NewService("wireproxy", cfg)
-	bdSvc := NewService("byedpi", cfg)
-	ndSvc := NewService("nodpi", cfg)
+// showServiceSettingsDialog opens a separate window with the settings
+// that apply to a single service: autostart toggle, port, GitHub fork
+// slug, the binary path (editable manually or via a file picker), and an
+// "open folder" button.  Each service tab opens this with its own
+// ServiceDef, so the dialog shows only that service's fields.  On Apply
+// the port is applied to the service config (restarting if active), the
+// fork slug is persisted, the binary path is validated and (if changed)
+// persisted with the unit's ExecStart updated, and autostart is enabled
+// or disabled.
+func showServiceSettingsDialog(win fyne.Window, svc *ServiceDef, cfg *Config, onApplied func()) {
+	autoCheck := widget.NewCheck(T("settings.autostart_check"), nil)
+	autoCheck.SetChecked(svc.IsEnabled())
 
-	// --- Language selector ---
+	portEntry := widget.NewEntry()
+	portEntry.SetText(strconv.Itoa(svc.Port()))
+	portEntry.Validator = portValidator
+
+	repoEntry := widget.NewEntry()
+	repoEntry.SetText(svc.RepoSlug())
+	repoEntry.PlaceHolder = "owner/repo"
+
+	// Binary path: editable manually (the entry) or via a file picker
+	// (Browse).  Pre-filled with the currently configured path; an empty
+	// value clears it (the tab then shows the install screen).  Apply
+	// validates a non-empty changed path points at an existing file.
+	binaryEntry := widget.NewEntry()
+	binaryEntry.SetText(svc.BinaryPath())
+	binaryEntry.PlaceHolder = "/usr/local/bin/" + svc.BinaryName()
+	browseBtn := widget.NewButton(T("btn.browse"), func() {
+		dlg := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
+			if err != nil || reader == nil {
+				return
+			}
+			binaryEntry.SetText(reader.URI().Path())
+			reader.Close()
+		}, win)
+		dlg.Resize(fyne.NewSize(800, 600))
+		dlg.Show()
+	})
+	binaryRow := container.NewBorder(nil, nil, nil, browseBtn, binaryEntry)
+
+	folderBtn := widget.NewButton(T("btn.open"), func() {
+		svc.OpenConfigDir()
+	})
+
+	items := []*widget.FormItem{
+		{Text: T("settings.autostart"), Widget: autoCheck},
+		{Text: T("settings.port_proto", strings.ToUpper(svc.ProxyType())), Widget: portEntry},
+		{Text: T("settings.fork"), Widget: repoEntry},
+		{Text: T("settings.binary_path"), Widget: binaryRow},
+		{Text: T("settings.folder"), Widget: folderBtn},
+	}
+
+	var rows []fyne.CanvasObject
+	for _, item := range items {
+		label := widget.NewLabel(item.Text)
+		rows = append(rows, container.NewBorder(nil, nil, label, nil, item.Widget))
+	}
+	scroll := container.NewVScroll(container.NewVBox(rows...))
+
+	sw := fyne.CurrentApp().NewWindow(T("settings.service_title", svc.Label))
+
+	applyBtn := widget.NewButton(T("btn.apply"), func() {
+		// Validate a changed binary path before closing the dialog: a
+		// non-empty path must point at an existing file (not a
+		// directory).  An empty path is allowed — it clears the binary.
+		newPath := strings.TrimSpace(binaryEntry.Text)
+		if newPath != strings.TrimSpace(svc.BinaryPath()) && newPath != "" {
+			if info, err := os.Stat(newPath); err != nil || info.IsDir() {
+				dialog.ShowError(fmt.Errorf(T("settings.binary_not_found")), win)
+				return
+			}
+		}
+		sw.Close()
+		applyServiceSettings(cfg, svc, autoCheck.Checked, portEntry.Text, repoEntry.Text, newPath)
+		onApplied()
+	})
+	cancelBtn := widget.NewButton(T("btn.cancel"), func() {
+		sw.Close()
+	})
+
+	bottomBar := container.NewHBox(cancelBtn, applyBtn)
+	content := container.NewBorder(nil, bottomBar, nil, nil, scroll)
+
+	sw.SetContent(content)
+	sw.Resize(fyne.NewSize(520, 340))
+	sw.Show()
+}
+
+// applyServiceSettings persists the port, fork-slug and binary-path
+// changes for one service, applies the port to its config files
+// (restarting if active), updates the unit's ExecStart when the binary
+// path changed, and enables or disables its autostart.  A non-empty
+// binaryPath was already validated as an existing file by the dialog; an
+// empty one clears the configured binary (the tab then shows the install
+// screen).
+func applyServiceSettings(cfg *Config, svc *ServiceDef, auto bool, portStr, repo, binaryPath string) {
+	if port, err := strconv.Atoi(portStr); err == nil && port >= 1 && port <= 65535 {
+		if port != svc.Port() {
+			_ = svc.ApplyPort(port)
+		}
+	}
+	cfg.SetRepoForService(svc.Key, strings.TrimSpace(repo))
+	_ = cfg.Save()
+
+	newPath := strings.TrimSpace(binaryPath)
+	if newPath != strings.TrimSpace(svc.BinaryPath()) {
+		svc.SetBinaryPath(newPath)
+		// Rewrite ExecStart + daemon-reload.  No-op if the unit doesn't
+		// exist yet (the Install button creates it).  Skipped for an
+		// empty path — there is no binary to point at.
+		if newPath != "" {
+			UpdateUnitBinaryPath(svc)
+		}
+	}
+
+	if auto {
+		_ = svc.Enable()
+	} else {
+		_ = svc.Disable()
+	}
+}
+
+// showGeneralSettingsDialog opens a separate window with the
+// application-wide settings: the UI language selector and the
+// startup binary-update check toggle.  These are not tied to any one
+// service, so they live on the Combined tab.  If the language changes,
+// a restart notice is shown on Apply.
+func showGeneralSettingsDialog(win fyne.Window, cfg *Config, onApplied func()) {
 	langs := ListAvailableLangs(LangDir())
 	langNames := make([]string, len(langs))
 	for i, l := range langs {
@@ -33,78 +152,14 @@ func showSettingsDialog(win fyne.Window, cfg *Config, onApplied func()) {
 		langSelect.SetSelected(langNames[0])
 	}
 
-	// --- WireProxy controls ---
-	wpAutoCheck := widget.NewCheck(T("settings.autostart_check"), nil)
-	wpAutoCheck.SetChecked(wpSvc.IsEnabled())
-
-	wpPortEntry := widget.NewEntry()
-	wpPortEntry.SetText(strconv.Itoa(cfg.WPPort))
-	wpPortEntry.Validator = portValidator
-
-	wpRepoEntry := widget.NewEntry()
-	wpRepoEntry.SetText(cfg.WPRepo)
-	wpRepoEntry.PlaceHolder = "owner/repo"
-
-	wpFolderBtn := widget.NewButton(T("btn.open"), func() {
-		wpSvc.OpenConfigDir()
-	})
-
-	// --- ByeDPI controls ---
-	bdAutoCheck := widget.NewCheck(T("settings.autostart_check"), nil)
-	bdAutoCheck.SetChecked(bdSvc.IsEnabled())
-
-	bdPortEntry := widget.NewEntry()
-	bdPortEntry.SetText(strconv.Itoa(cfg.BDPort))
-	bdPortEntry.Validator = portValidator
-
-	bdRepoEntry := widget.NewEntry()
-	bdRepoEntry.SetText(cfg.BDRepo)
-	bdRepoEntry.PlaceHolder = "owner/repo"
-
-	bdFolderBtn := widget.NewButton(T("btn.open"), func() {
-		bdSvc.OpenConfigDir()
-	})
-
-	// --- NoDPI controls ---
-	ndAutoCheck := widget.NewCheck(T("settings.autostart_check"), nil)
-	ndAutoCheck.SetChecked(ndSvc.IsEnabled())
-
-	ndPortEntry := widget.NewEntry()
-	ndPortEntry.SetText(strconv.Itoa(cfg.NDPort))
-	ndPortEntry.Validator = portValidator
-
-	ndRepoEntry := widget.NewEntry()
-	ndRepoEntry.SetText(cfg.NDRepo)
-	ndRepoEntry.PlaceHolder = "owner/repo"
-
-	ndFolderBtn := widget.NewButton(T("btn.open"), func() {
-		ndSvc.OpenConfigDir()
-	})
-
-	// --- Update check ---
 	checkUpdatesCheck := widget.NewCheck(T("settings.check_updates"), nil)
 	checkUpdatesCheck.SetChecked(cfg.CheckUpdates)
 
 	items := []*widget.FormItem{
 		{Text: T("settings.language"), Widget: langSelect},
-		{Text: T("settings.autostart_wp"), Widget: wpAutoCheck},
-		{Text: T("settings.port_wp"), Widget: wpPortEntry},
-		{Text: T("settings.fork_wp"), Widget: wpRepoEntry},
-		{Text: T("settings.folder_wp"), Widget: wpFolderBtn},
-		{Text: T("settings.autostart_bd"), Widget: bdAutoCheck},
-		{Text: T("settings.port_bd"), Widget: bdPortEntry},
-		{Text: T("settings.fork_bd"), Widget: bdRepoEntry},
-		{Text: T("settings.folder_bd"), Widget: bdFolderBtn},
-		{Text: T("settings.autostart_nd"), Widget: ndAutoCheck},
-		{Text: T("settings.port_nd"), Widget: ndPortEntry},
-		{Text: T("settings.fork_nd"), Widget: ndRepoEntry},
-		{Text: T("settings.folder_nd"), Widget: ndFolderBtn},
 		{Text: T("settings.updates"), Widget: checkUpdatesCheck},
 	}
 
-	// Build a scrollable list of labelled rows.  dialog.NewForm does not
-	// scroll its content, so with 14 items the bottom rows are clipped
-	// by the action buttons on smaller screens.
 	var rows []fyne.CanvasObject
 	for _, item := range items {
 		label := widget.NewLabel(item.Text)
@@ -112,95 +167,37 @@ func showSettingsDialog(win fyne.Window, cfg *Config, onApplied func()) {
 	}
 	scroll := container.NewVScroll(container.NewVBox(rows...))
 
-	// Declare dlg up front so the button closures can hide it.
-	var dlg *dialog.CustomDialog
+	sw := fyne.CurrentApp().NewWindow(T("settings.title_general"))
 
 	applyBtn := widget.NewButton(T("btn.apply"), func() {
-		dlg.Hide()
+		sw.Close()
 		newLang := LangNameToCode(langs, langSelect.Selected)
 		langChanged := newLang != "" && newLang != cfg.Language
-		applySettings(cfg, wpSvc, bdSvc, ndSvc,
-			wpAutoCheck.Checked, wpPortEntry.Text, wpRepoEntry.Text,
-			bdAutoCheck.Checked, bdPortEntry.Text, bdRepoEntry.Text,
-			ndAutoCheck.Checked, ndPortEntry.Text, ndRepoEntry.Text,
-			checkUpdatesCheck.Checked, newLang)
+		applyGeneralSettings(cfg, newLang, checkUpdatesCheck.Checked)
 		onApplied()
 		if langChanged {
 			dialog.ShowInformation(T("settings.restart"), T("settings.lang_changed"), win)
 		}
 	})
 	cancelBtn := widget.NewButton(T("btn.cancel"), func() {
-		dlg.Hide()
+		sw.Close()
 	})
 
 	bottomBar := container.NewHBox(cancelBtn, applyBtn)
-	dialogContent := container.NewBorder(nil, bottomBar, nil, nil, scroll)
+	content := container.NewBorder(nil, bottomBar, nil, nil, scroll)
 
-	dlg = dialog.NewCustomWithoutButtons(T("settings.title"), dialogContent, win)
-	dlg.Resize(fyne.NewSize(560, 520))
-	dlg.Show()
+	sw.SetContent(content)
+	sw.Resize(fyne.NewSize(420, 220))
+	sw.Show()
 }
 
-// applySettings persists language, port, fork and update-check changes,
-// applies port changes to the service config files (restarting if
-// active), and enables/disables autostart.
-func applySettings(cfg *Config, wpSvc, bdSvc, ndSvc *ServiceDef,
-	wpAuto bool, wpPortStr, wpRepo string,
-	bdAuto bool, bdPortStr, bdRepo string,
-	ndAuto bool, ndPortStr, ndRepo string,
-	checkUpdates bool, language string) {
-
-	// Language
+// applyGeneralSettings persists the language and update-check changes.
+func applyGeneralSettings(cfg *Config, language string, checkUpdates bool) {
 	if language != "" {
 		cfg.Language = language
 	}
-
-	// WireProxy port
-	if wpPort, err := strconv.Atoi(wpPortStr); err == nil && wpPort >= 1 && wpPort <= 65535 {
-		if wpPort != cfg.WPPort {
-			_ = wpSvc.ApplyPort(wpPort)
-		}
-	}
-
-	// ByeDPI port
-	if bdPort, err := strconv.Atoi(bdPortStr); err == nil && bdPort >= 1 && bdPort <= 65535 {
-		if bdPort != cfg.BDPort {
-			_ = bdSvc.ApplyPort(bdPort)
-		}
-	}
-
-	// NoDPI port
-	if ndPort, err := strconv.Atoi(ndPortStr); err == nil && ndPort >= 1 && ndPort <= 65535 {
-		if ndPort != cfg.NDPort {
-			_ = ndSvc.ApplyPort(ndPort)
-		}
-	}
-
-	// Fork slugs (strip whitespace; empty falls back to default on next load)
-	cfg.WPRepo = strings.TrimSpace(wpRepo)
-	cfg.BDRepo = strings.TrimSpace(bdRepo)
-	cfg.NDRepo = strings.TrimSpace(ndRepo)
 	cfg.CheckUpdates = checkUpdates
-
-	// Save config (JSON)
 	_ = cfg.Save()
-
-	// Autostart (enable/disable systemd user units)
-	if wpAuto {
-		_ = wpSvc.Enable()
-	} else {
-		_ = wpSvc.Disable()
-	}
-	if bdAuto {
-		_ = bdSvc.Enable()
-	} else {
-		_ = bdSvc.Disable()
-	}
-	if ndAuto {
-		_ = ndSvc.Enable()
-	} else {
-		_ = ndSvc.Disable()
-	}
 }
 
 // portValidator validates that the entry text is a port number 1–65535.

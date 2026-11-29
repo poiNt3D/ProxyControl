@@ -114,6 +114,19 @@ func (s *ServiceDef) BinaryExists() bool {
 	return err == nil && !info.IsDir()
 }
 
+// UnitExists reports whether the systemd user unit file for this service
+// is present on disk.  When this is false (and the binary exists) the
+// tab shows an Install button that creates the unit, instead of
+// Start/Restart — starting a non-existent unit would only fail.
+func (s *ServiceDef) UnitExists() bool {
+	dir := systemdUserDir()
+	if dir == "" || s.UnitName == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, s.UnitName))
+	return err == nil
+}
+
 // RepoSlug returns the GitHub "owner/repo" slug for the service's
 // upstream project, read from the config so the user can point at a
 // fork.  Defaults are set in config.validate().

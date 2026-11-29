@@ -84,17 +84,39 @@ func (s *ServiceDef) FetchLatestRelease() (*githubRelease, error) {
 
 // MatchAsset finds the release asset matching the running platform.
 // It looks for a .tar.gz or .zip whose name contains the service's arch
-// keyword.
+// keyword, and skips Windows (mingw-w64 / .exe) builds — those share the
+// bare arch token with the Linux build (e.g. byedpi ships both
+// byedpi-<v>-x86_64.tar.gz and byedpi-<v>-x86_64-w64.zip), and the
+// Windows binary is a PE executable Linux cannot run ("exec format
+// error").
 func (s *ServiceDef) MatchAsset(rel *githubRelease) (*githubAsset, error) {
 	arch := s.AssetArch()
 	for i := range rel.Assets {
 		a := &rel.Assets[i]
-		if strings.Contains(a.Name, arch) && (strings.HasSuffix(a.Name, ".tar.gz") || strings.HasSuffix(a.Name, ".zip")) {
-			return a, nil
+		if !strings.Contains(a.Name, arch) {
+			continue
 		}
+		if !(strings.HasSuffix(a.Name, ".tar.gz") || strings.HasSuffix(a.Name, ".zip")) {
+			continue
+		}
+		if isWindowsAsset(a.Name) {
+			continue
+		}
+		return a, nil
 	}
 	return nil, fmt.Errorf(T("err.arch_not_found"),
 		arch, assetNames(rel.Assets))
+}
+
+// isWindowsAsset reports whether the release asset name looks like a
+// Windows build.  The byedpi Windows archives carry a "-w64" (mingw-w64)
+// suffix and are .zip; a stray .exe would be caught too.  wireproxy and
+// nodpi embed "linux" in their arch tokens so they never collide, but
+// skipping Windows builds here is correct for them as well.
+func isWindowsAsset(name string) bool {
+	n := strings.ToLower(name)
+	return strings.Contains(n, "w64") || strings.Contains(n, "mingw") ||
+		strings.Contains(n, "windows") || strings.HasSuffix(n, ".exe")
 }
 
 func assetNames(assets []githubAsset) string {
@@ -309,12 +331,15 @@ func privilegedCopy(src, dst string) error {
 	return fmt.Errorf(T("err.no_privilege"))
 }
 
-// FinalizeInstall persists the binary path to the config, updates the
-// systemd unit's ExecStart to point at it, and daemon-reloads.  Call
-// this after InstallBinary succeeds.
+// FinalizeInstall persists the binary path to the config and, when the
+// systemd unit already exists, rewrites its ExecStart to point at the new
+// path and daemon-reloads.  It does NOT create a missing unit — the
+// binary-install flow is responsible for the binary only; the systemd
+// unit is created separately, by the service tab's Install button, so the
+// user opts in.  Call this after InstallBinary succeeds.
 func (s *ServiceDef) FinalizeInstall(destPath string) {
 	s.SetBinaryPath(destPath)
-	UpdateUnitBinaryPath(s)
+	UpdateUnitBinaryPath(s) // rewrite ExecStart to the new path + daemon-reload (no-op if the unit doesn't exist yet)
 }
 
 // --- version parsing ------------------------------------------------------
