@@ -78,18 +78,14 @@ var enStrings = map[string]string{
 	"split.hint":          "One domain per line. Wildcards: *.example.com matches subdomains, * matches everything.",
 	"split.status_on":     "Split: %d domain(s) — proxy only for matches",
 
-	// service status panel
-	"status.stopped":        "Stopped",
-	"status.running":        "Running",
-	"status.port":           "Port",
-	"status.autostart":      "Autostart",
-	"status.autostart_on":   "On",
-	"status.autostart_off":  "Off",
-	"status.svc_stopped":    "⏸ Service stopped (port :%d)",
-
-	// network check
-	"net.no_conn":   "❌ NO CONNECTION (%s :%d not responding)",
-	"net.connected": "⚡ CONNECTED (%s :%d working)",
+	// service status row: "Service <dot> <state>  [spacer]  Connection <dot> <state>"
+	// Port and autostart are shown in the settings dialog, not in the status row.
+	"status.service":    "Service",
+	"status.connection": "Connection",
+	"status.stopped":    "Stopped",
+	"status.running":    "Running",
+	"status.ok":         "OK",
+	"status.failed":     "Failed",
 
 	// log panel
 	"log.collapsed": "Log ▸",
@@ -192,18 +188,14 @@ var ruStrings = map[string]string{
 	"split.hint":          "По одному домену на строку. Маски: *.example.com — поддомены, * — все домены.",
 	"split.status_on":     "Сплит: %d домен(ов) — прокси только для совпадений",
 
-	// service status panel
-	"status.stopped":        "Остановлен",
-	"status.running":        "Запущен",
-	"status.port":           "Порт",
-	"status.autostart":      "Автозапуск",
-	"status.autostart_on":   "Вкл",
-	"status.autostart_off":  "Выкл",
-	"status.svc_stopped":    "⏸ Сервис остановлен (порт :%d)",
-
-	// network check
-	"net.no_conn":   "❌ НЕТ СОЕДИНЕНИЯ (%s :%d не отвечает)",
-	"net.connected": "⚡ ПОДКЛЮЧЕНО (%s :%d работает)",
+	// service status row: "Service <dot> <state>  [spacer]  Connection <dot> <state>"
+	// Port and autostart are shown in the settings dialog, not in the status row.
+	"status.service":    "Сервис",
+	"status.connection": "Соединение",
+	"status.stopped":    "Остановлен",
+	"status.running":    "Запущен",
+	"status.ok":         "OK",
+	"status.failed":     "Ошибка",
 
 	// log panel
 	"log.collapsed": "Лог ▸",

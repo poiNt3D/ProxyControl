@@ -122,8 +122,8 @@ func TestTFallback(t *testing.T) {
 	if got := T("nonexistent.key"); got != "nonexistent.key" {
 		t.Errorf("T(unknown) = %q, want the key", got)
 	}
-	got := T("status.svc_stopped", 8881)
-	if got != "⏸ Service stopped (port :8881)" {
-		t.Errorf("T(status.svc_stopped, 8881) = %q", got)
+	got := T("config.no_config_title", "WireProxy")
+	if got != "WireProxy: no config selected" {
+		t.Errorf("T(config.no_config_title, WireProxy) = %q", got)
 	}
 }
