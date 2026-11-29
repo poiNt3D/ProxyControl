@@ -170,6 +170,16 @@ func BgStop() error {
 	return exec.Command("systemctl", "--user", "stop", bgUnitName).Run()
 }
 
+// BgEnable enables the background proxy service for autostart on login.
+func BgEnable() error {
+	return exec.Command("systemctl", "--user", "enable", bgUnitName).Run()
+}
+
+// BgDisable disables the background proxy service autostart on login.
+func BgDisable() error {
+	return exec.Command("systemctl", "--user", "disable", bgUnitName).Run()
+}
+
 // BgRestart restarts the background proxy service — used to apply
 // configuration changes (backend selection, split settings, domain list).
 func BgRestart() error {

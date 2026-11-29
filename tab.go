@@ -637,7 +637,7 @@ func (t *serviceTab) refreshConfigDropdown() {
 func (t *serviceTab) refreshLog() {
 	text := t.svc.RecentLog(200)
 	if text == "" {
-		text = "(лог пуст — сервис работает, но не выводит сообщения)"
+		text = T("log.empty")
 	}
 	t.logLabel.SetText(text)
 	t.logScroll.ScrollToBottom()
