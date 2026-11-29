@@ -155,9 +155,17 @@ func showGeneralSettingsDialog(win fyne.Window, cfg *Config, onApplied func()) {
 	checkUpdatesCheck := widget.NewCheck(T("settings.check_updates"), nil)
 	checkUpdatesCheck.SetChecked(cfg.CheckUpdates)
 
+	// Autostart for the proxycontrol background service (proxycontrol-bg.service,
+	// the combined-mode SOCKS5 listener that survives GUI closure).  The state
+	// is read live from systemd (is-enabled) — the same pattern as the per-service
+	// autostart checkbox — so no boolean is persisted in the config file.
+	bgAutoCheck := widget.NewCheck(T("settings.bg_autostart_check"), nil)
+	bgAutoCheck.SetChecked(BgIsEnabled())
+
 	items := []*widget.FormItem{
 		{Text: T("settings.language"), Widget: langSelect},
 		{Text: T("settings.updates"), Widget: checkUpdatesCheck},
+		{Text: T("settings.bg_autostart"), Widget: bgAutoCheck},
 	}
 
 	var rows []fyne.CanvasObject
@@ -173,7 +181,7 @@ func showGeneralSettingsDialog(win fyne.Window, cfg *Config, onApplied func()) {
 		sw.Close()
 		newLang := LangNameToCode(langs, langSelect.Selected)
 		langChanged := newLang != "" && newLang != cfg.Language
-		applyGeneralSettings(cfg, newLang, checkUpdatesCheck.Checked)
+		applyGeneralSettings(cfg, newLang, checkUpdatesCheck.Checked, bgAutoCheck.Checked)
 		onApplied()
 		if langChanged {
 			dialog.ShowInformation(T("settings.restart"), T("settings.lang_changed"), win)
@@ -187,17 +195,25 @@ func showGeneralSettingsDialog(win fyne.Window, cfg *Config, onApplied func()) {
 	content := container.NewBorder(nil, bottomBar, nil, nil, scroll)
 
 	sw.SetContent(content)
-	sw.Resize(fyne.NewSize(420, 220))
+	sw.Resize(fyne.NewSize(420, 260))
 	sw.Show()
 }
 
-// applyGeneralSettings persists the language and update-check changes.
-func applyGeneralSettings(cfg *Config, language string, checkUpdates bool) {
+// applyGeneralSettings persists the language and update-check changes, and
+// enables or disables the proxycontrol background service for autostart on
+// login.  The autostart state is not stored in the config file — systemd
+// (is-enabled) is the source of truth, matching the per-service autostart.
+func applyGeneralSettings(cfg *Config, language string, checkUpdates bool, bgAutostart bool) {
 	if language != "" {
 		cfg.Language = language
 	}
 	cfg.CheckUpdates = checkUpdates
 	_ = cfg.Save()
+	if bgAutostart {
+		_ = BgEnable()
+	} else {
+		_ = BgDisable()
+	}
 }
 
 // portValidator validates that the entry text is a port number 1–65535.
