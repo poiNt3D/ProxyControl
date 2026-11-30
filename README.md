@@ -1,5 +1,7 @@
 # ProxyControl
 
+<sup> This code is authored by GLM 5.3 on Z.ai </sub>
+
 A lightweight GUI manager for [WireProxy](https://github.com/pufferffish/wireproxy) and [ByeDPI](https://github.com/hufrea/byedpi) proxy services, built with [Go](https://go.dev/) + [Fyne](https://fyne.io/).
 
 Single binary, no runtime dependencies on Python/Node/Electron. Controls systemd user services, tails logs, checks connectivity, and manages config — all from a tabbed window.
