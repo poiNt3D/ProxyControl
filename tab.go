@@ -48,11 +48,11 @@ type serviceTab struct {
 	connDot   *canvas.Circle // connection: green=ok, red=failed
 	connText  *widget.Label
 
-	topPanel    fyne.CanvasObject // status row (reused in buildContent)
-	buttonsRow  fyne.CanvasObject // control buttons + config dropdown (reused)
-	logLabel    *widget.Label
-	logScroll   *container.Scroll
-	logHeader   *widget.Button // collapsible header bar (placeholder when collapsed)
+	topPanel   fyne.CanvasObject // status row (reused in buildContent)
+	buttonsRow fyne.CanvasObject // control buttons + config dropdown (reused)
+	logLabel   *widget.Label
+	logScroll  *container.Scroll
+	logHeader  *widget.Button // collapsible header bar (placeholder when collapsed)
 
 	// Inline config dropdown (right-aligned on the button row).
 	configSelect   *widget.Select
@@ -369,7 +369,7 @@ func (t *serviceTab) buildContent(includeLog bool) fyne.CanvasObject {
 		topWithHeader, // top: status + log header
 		t.buttonsRow,  // bottom: control buttons + config dropdown
 		nil, nil,
-		center,        // center: scrollable log (or empty when collapsed)
+		center, // center: scrollable log (or empty when collapsed)
 	)
 }
 
@@ -634,13 +634,26 @@ func (t *serviceTab) refreshConfigDropdown() {
 }
 
 // refreshLog reads the latest log lines and scrolls to the bottom.
+//
+// The scroll-to-bottom is deferred by one frame. SetText updates the Label's
+// Text field and queues a Refresh, but the renderer's segments — and thus
+// Label.MinSize (which ScrollToBottom reads via Content.MinSize) — are not
+// refreshed until the main loop lays the widget out. Scrolling immediately
+// uses the *previous* text's height, so when the log grows large the bottom
+// is left below the viewport and the latest lines appear cut off. Waiting one
+// frame lets the layout settle so ScrollToBottom sees the current height.
+// (Fyne v2.5 predates fyne.Do, so a short timer is the lightweight way to
+// defer past the queued layout pass; the Scroll widget is already updated
+// cross-thread by this loop, so calling it from the timer is no different.)
 func (t *serviceTab) refreshLog() {
 	text := t.svc.RecentLog(200)
 	if text == "" {
 		text = T("log.empty")
 	}
 	t.logLabel.SetText(text)
-	t.logScroll.ScrollToBottom()
+	time.AfterFunc(50*time.Millisecond, func() {
+		t.logScroll.ScrollToBottom()
+	})
 }
 
 // refreshNetwork runs the connectivity check in a goroutine and updates
