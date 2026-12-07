@@ -286,6 +286,31 @@ func (s *ServiceDef) RecentLog(n int) string {
 	return strings.TrimRight(string(out), "\n")
 }
 
+// ensureLogFile makes sure the log file at path exists, creating an empty
+// file (and its parent directory) when it is missing.  systemd's
+// StandardOutput=file: would recreate the file on the next start anyway, but
+// pre-creating it means RecentLog reads an empty file (→ the "log empty"
+// placeholder) instead of falling back to journalctl while the service is
+// stopped, and it recovers gracefully if the user deletes the log file
+// between restarts.  Safe to call repeatedly; a caller that does not care
+// about the error may discard it.
+func ensureLogFile(path string) error {
+	if path == "" {
+		return nil
+	}
+	if _, err := os.Stat(path); err == nil {
+		return nil // already exists
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // --- port / config management ---------------------------------------------
 
 // ApplyPort persists a new port to the service's config files and restarts

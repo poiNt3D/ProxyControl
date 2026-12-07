@@ -48,11 +48,11 @@ type serviceTab struct {
 	connDot   *canvas.Circle // connection: green=ok, red=failed
 	connText  *widget.Label
 
-	topPanel    fyne.CanvasObject // status row (reused in buildContent)
-	buttonsRow  fyne.CanvasObject // control buttons + config dropdown (reused)
-	logLabel    *widget.Label
-	logScroll   *container.Scroll
-	logHeader   *widget.Button // collapsible header bar (placeholder when collapsed)
+	topPanel   fyne.CanvasObject // status row (reused in buildContent)
+	buttonsRow fyne.CanvasObject // control buttons + config dropdown (reused)
+	logLabel   *widget.Label
+	logScroll  *container.Scroll
+	logHeader  *widget.Button // collapsible header bar (placeholder when collapsed)
 
 	// Inline config dropdown (right-aligned on the button row).
 	configSelect   *widget.Select
@@ -201,7 +201,10 @@ func (t *serviceTab) initNormalWidgets() {
 		}
 		if t.svc.IsActive() {
 			_ = t.svc.Restart()
-			t.refreshStatus()
+			// Refresh status, log and network at once: ExecStartPre just
+			// truncated the log file, so refreshLog shows the reset log
+			// immediately instead of waiting up to 3s for the log ticker.
+			t.refreshAll()
 			return
 		}
 		if !t.svc.HasActiveConfig() {
@@ -213,7 +216,9 @@ func (t *serviceTab) initNormalWidgets() {
 			return
 		}
 		_ = t.svc.Start()
-		t.refreshStatus()
+		// ExecStartPre truncated the log on start too; refresh it now
+		// rather than waiting for the 3s log ticker.
+		t.refreshAll()
 	})
 
 	t.stopBtn = widget.NewButton(T("btn.stop"), func() {
@@ -369,7 +374,7 @@ func (t *serviceTab) buildContent(includeLog bool) fyne.CanvasObject {
 		topWithHeader, // top: status + log header
 		t.buttonsRow,  // bottom: control buttons + config dropdown
 		nil, nil,
-		center,        // center: scrollable log (or empty when collapsed)
+		center, // center: scrollable log (or empty when collapsed)
 	)
 }
 
